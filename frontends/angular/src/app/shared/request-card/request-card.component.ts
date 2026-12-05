@@ -1,0 +1,45 @@
+import {
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  input,
+  signal,
+} from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { finalize } from "rxjs";
+import { ApiService } from "../../core/api/api.service";
+import type { Endpoint } from "../../core/api/endpoints";
+import type { ApiResult } from "../../core/api/client";
+import { SessionService } from "../../core/auth/session.service";
+import { ResultPanel } from "../result-panel/result-panel.component";
+
+@Component({
+  selector: "app-request",
+  imports: [ResultPanel],
+  templateUrl: "./request-card.component.html",
+})
+export class RequestCard {
+  readonly endpoint = input.required<Endpoint>();
+  readonly omit = input(false);
+  private readonly api = inject(ApiService);
+  private readonly session = inject(SessionService);
+  private readonly destroy = inject(DestroyRef);
+  protected readonly pending = signal(false);
+  protected readonly result = signal<ApiResult | null>(null);
+  protected readonly willAttach = computed(
+    () => this.endpoint().auth && !this.omit() && !!this.session.token(),
+  );
+
+  protected execute() {
+    if (this.pending()) return;
+    this.pending.set(true);
+    this.api
+      .execute(this.endpoint(), this.omit())
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.pending.set(false)),
+      )
+      .subscribe((result) => this.result.set(result));
+  }
+}

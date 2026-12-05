@@ -1,0 +1,29 @@
+# Frontend architecture comparison
+
+| Responsibility | Angular | Vue 3 | React |
+|---|---|---|---|
+| Authentication state | The Angular OIDC SDK supplies the authentication signal. `SessionService` exposes the verified application session and an initializer restores it. | `createSession` owns a shallow ref driven by verified OIDC events. The app provides the instance to composables. | `AuthProvider` owns protocol and session state. `useAuth` supplies the current session to the route guard and the shell. |
+| Dependency management | Angular DI supplies a typed compiled configuration token, session service and HttpClient. | The app explicitly provides one session using an injection key. REST transport is a module. | The SDK context supplies the session. Public settings are read during startup. Modules supply the REST client and endpoint definitions. |
+| Route protection | Functional `canActivate` guards use UrlTrees. An effect revisits the decision on a session change. | Vue Router's `beforeEach` guards use route metadata. A watcher reacts to session loss on an already open protected page. | `RequireAccess` wraps guarded route elements and reacts to current context. |
+| Permission evaluation | Service delegates to the fixed access-token permissions reader and drives computed UI state. | `session.allows` reads the active user and is invoked by guards and templates. | Route elements and features use a pure predicate with the user from context. |
+| HTTP communication | `ApiService` uses HttpClient. A functional interceptor attaches the session bearer to opted-in requests for the trusted API. | A fetch client is consumed inside request composables. | A fetch client is consumed by request hooks and feature event handlers. |
+| State management | Signals represent UI state, while RxJS represents request execution and cancellation. | Refs and computed values track session and feature state. Outcomes are local to the request card. | Context owns authentication, and component state owns pending requests, responses and the bearer-omission toggle. |
+| Configuration | Read the generated environment file, validate the app origin, and register the config as a DI value. | Read Vite environment values before creating the router and installing the session. | Read Vite environment values before rendering the provider and router. |
+| Reusable application logic | Service methods, route guards, shared standalone result and request components. | Composables cover manual execution, automatic messages and authentication actions. | Hooks cover automatic reads and session access. The request card owns manual execution. |
+| Error handling | Angular error handler for unexpected failures, dedicated callback view and result component. | Error capture at the route outlet, callback view and typed API result component. | React error boundary for route render failures, callback view and typed API result panel. |
+| Component organization | Standalone components with external templates under `src/app/core`, `features`, `layout` and `shared`. | Single-file pages, composables and shared components with typed props. | Route elements and functional components grouped by feature, with small contextual hooks. |
+| Testing | Angular CLI Vitest runner, TestBed, Angular HTTP testing backend and pure rule tests. | Vitest, Vue-rendered composable tests, and guard and rule tests. | Vitest and React DOM interaction tests for the playground, plus rule tests. |
+
+All three clients use OIDC discovery, Authorization Code with PKCE, UserInfo and RP-initiated logout. Each owns its build and code. The shared build settings are mapped to an Angular environment file or Vite environment variables. The browser suite exercises the Auth0-shaped deployment contract using a local TLS fixture. [REST contract](../rest-api.md) · [Testing](../testing.md)
+
+## Authentication libraries
+
+| Frontend | Lifecycle and ID-token validation |
+|---|---|
+| Angular | `angular-auth-oidc-client` integrates with Angular DI, HttpClient and signals. The SDK verifies new ID tokens with Web Crypto. An HTTP interceptor checks the token response and additional claims. The SDK restores the saved session. The app schedules local sign-out at access-token expiry because SDK 22 starts periodic checks only with silent renewal enabled. |
+| Vue | `oidc-client-ts` manages redirects, storage and session events. JOSE verifies newly received ID tokens before the manager publishes them. The session composable makes a current SDK user available to Vue. |
+| React | `react-oidc-context` exposes `AuthProvider` and `useAuth` over `oidc-client-ts`. The manager verifies newly received ID tokens with JOSE. The provider restores the SDK session and subscribes to its lifecycle events. |
+
+The OpenID Foundation's certification records include specific releases and profiles. Consult those records alongside the dependency lockfiles when assessing the libraries. [Certified implementations](https://openid.net/certification/certified-openid-connect-implementations/)
+
+Each REST resource server verifies access tokens through its own security framework. All frontends make bearer attachment explicit so public requests and the playground's bearer-omission option exercise the same API. Application route guards preserve the requested route and explain its permission requirements.

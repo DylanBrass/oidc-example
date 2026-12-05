@@ -1,0 +1,3 @@
+<h1>{{ endpoint.title }}</h1>
+<code>GET {{ endpoint.path }}</code>
+<app-result [result]="result() ?? null" [pending]="!result()" />

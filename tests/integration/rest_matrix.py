@@ -1,0 +1,380 @@
+"""Run the same HTTP assertions against both backends and both signing profiles.
+
+The HTTPS fixture is only a test dependency. Each application starts with its normal
+resource-server configuration and verifies discovery, JWKS and signed tokens over TLS.
+"""
+from __future__ import annotations
+
+import contextlib
+import http.client
+import json
+import os
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+ROOT = Path(__file__).resolve().parents[2]
+SPA = "fixture-spa"
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+SIGNING_KEYS = {
+    **dict.fromkeys(("RS256", "RS384", "RS512", "PS256", "PS384", "PS512"), KEY),
+    "ES256": ec.generate_private_key(ec.SECP256R1()),
+    "ES384": ec.generate_private_key(ec.SECP384R1()),
+}
+JWKS = {"keys": [
+    dict(jwt.get_algorithm_by_name(name).to_jwk(key.public_key(), as_dict=True),
+         kid=f"fixture-{name}", use="sig", alg=name)
+    for name, key in SIGNING_KEYS.items()
+]}
+
+
+@dataclass(frozen=True)
+class Provider:
+    name: str
+    issuer_path: str
+    audience: str
+
+AUTH0 = Provider("Auth0-style fixture", "/", "https://oidc-demo-api")
+PROVIDERS = (AUTH0,)
+
+class IdentityFixture(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    @property
+    def origin(self):
+        return f"https://localhost:{self.server.server_port}"
+
+    def send_json(self, status, body):
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    def do_GET(self):
+        if self.path == "/malicious":
+            self.server.token_key_url_requested = True
+            return self.send_json(200, JWKS)
+        if self.path == "/jwks":
+            if getattr(self.server, "redirect_jwks", False):
+                self.send_response(302)
+                self.send_header("Location", self.origin + "/good-jwks")
+                self.end_headers()
+                return
+            return self.send_json(200, JWKS)
+        if self.path == "/good-jwks":
+            return self.send_json(200, JWKS)
+        for provider in PROVIDERS:
+            if self.path == provider.issuer_path.rstrip("/") + "/.well-known/openid-configuration":
+                if getattr(self.server, "bad_discovery", False):
+                    return self.send_json(200, [])
+                return self.send_json(200, {
+                    "issuer": getattr(self.server, "discovery_issuer", self.origin + provider.issuer_path),
+                    "jwks_uri": getattr(self.server, "jwks_origin", self.origin) + "/jwks",
+                    "token_endpoint": self.origin + "/token",
+                    "authorization_endpoint": self.origin + "/authorize",
+                    "response_types_supported": ["code"],
+                    "subject_types_supported": ["public"],
+                    "id_token_signing_alg_values_supported": list(SIGNING_KEYS),
+                    "token_endpoint_auth_methods_supported": ["none"],
+                    "code_challenge_methods_supported": ["S256"],
+                })
+        self.send_json(404, {})
+
+    def read_body(self):
+        if self.headers.get("Transfer-Encoding") != "chunked":
+            return self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode()
+        chunks = []
+        while size := int(self.rfile.readline().split(b";", 1)[0], 16):
+            chunks.append(self.rfile.read(size))
+            self.rfile.readline()
+        self.rfile.readline()
+        return b"".join(chunks).decode()
+
+
+def checked(*args):
+    subprocess.run(args, check=True, capture_output=True)
+
+
+@contextlib.contextmanager
+def identity(handler=IdentityFixture):
+    with tempfile.TemporaryDirectory(prefix="oidc-fixture-") as temp:
+        directory = Path(temp)
+        certificate, key, trust_store = (directory / name for name in ("tls.crt", "tls.key", "trust.p12"))
+        checked("openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+                "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                "-keyout", str(key), "-out", str(certificate))
+        checked("keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", str(certificate),
+                "-keystore", str(trust_store), "-storetype", "PKCS12", "-storepass", "changeit")
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(certificate, key)
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                yield server, certificate, trust_store
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+@contextlib.contextmanager
+def companion(fixture, handler):
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        server.socket = fixture.socket.context.wrap_socket(server.socket, server_side=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def available_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def call(port, path, token=None, *, verb="GET",
+         accept="application/json, application/problem+json"):
+    headers = {"Accept": accept}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=10)) as client:
+        client.request(verb, "/api/" + path, headers=headers)
+        response = client.getresponse()
+        content = response.read()
+        return response.status, json.loads(content) if content else None, dict(response.headers)
+
+
+@contextlib.contextmanager
+def backend(framework, provider, server, cert, trust, *, invalid=None, **settings):
+    port = available_port()
+    origin = f"https://localhost:{server.server_port}"
+    env = dict(os.environ, SERVER_PORT=str(port), ASPNETCORE_URLS=f"http://127.0.0.1:{port}",
+               SSL_CERT_FILE=str(cert), Logging__LogLevel__Default="Warning", OIDC_ISSUER=origin + provider.issuer_path,
+               OIDC_AUDIENCE=provider.audience, OIDC_CLIENT_ID=SPA)
+    env.update(settings)
+    working_directory = ROOT
+    if framework == "Spring Boot":
+        command = ["java", f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit",
+                   "-jar", str(ROOT / "backends/spring-boot/build/libs/oidc-demo-1.0.0.jar")]
+    else:
+        working_directory = ROOT / "backends/aspnet-core/src/bin/Release/net10.0"
+        command = ["dotnet", "OidcDemo.dll"]
+    with tempfile.TemporaryFile() as logs, subprocess.Popen(command, cwd=working_directory, env=env, stdout=logs, stderr=subprocess.STDOUT) as app:
+        try:
+            if invalid:
+                if app.wait(timeout=15) == 0:
+                    raise AssertionError("Backend accepted invalid settings.")
+                logs.seek(0)
+                if invalid not in logs.read().decode(errors="replace"):
+                    raise AssertionError("Backend failed for a different reason.")
+                yield
+                return
+            for _ in range(150):
+                if app.poll() is not None:
+                    raise RuntimeError("Backend exited during startup.")
+                try:
+                    if call(port, "health")[0] == 200:
+                        break
+                except OSError:
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError("Backend did not become healthy.")
+            yield port, origin
+        except BaseException:
+            logs.seek(0)
+            print(logs.read().decode(errors="replace"))
+            raise
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                try:
+                    app.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    app.kill()
+
+
+def token(origin, provider, permissions=(), kind="access", signer=None, algorithm="RS256", key_url=None, **overrides):
+    now = int(time.time())
+    claims = {
+        "iss": origin + provider.issuer_path, "aud": provider.audience, "sub": "demo-subject",
+        "iat": now, "exp": now + 300,
+    }
+    if permissions is not None:
+        claims["permissions"] = list(permissions) if isinstance(permissions, tuple) else permissions
+    typ = overrides.pop("typ", "JWT")
+    header = {"kid": f"fixture-{algorithm}", "typ": typ}
+    if key_url:
+        header.update(jku=key_url, x5u=key_url)
+    if kind == "id":
+        claims["aud"] = SPA
+    claims.update({key: value for key, value in overrides.items() if value is not None})
+    for key, value in overrides.items():
+        if value is None:
+            claims.pop(key, None)
+    return jwt.encode(claims, signer or SIGNING_KEYS.get(algorithm) or "", algorithm=algorithm, headers=header)
+
+
+class RestMatrix(unittest.TestCase):
+    def assert_response(self, response, status, expected=None):
+        code, body, headers = response
+        self.assertEqual(code, status, response)
+        headers = {name.lower(): value for name, value in headers.items()}
+        if expected is not None:
+            self.assertEqual(body, expected)
+        if status >= 400:
+            self.assertIn("application/problem+json", headers.get("content-type", ""))
+            self.assertEqual(set(body), {"type", "title", "status"})
+            self.assertEqual(body["status"], status)
+            self.assertEqual(body["type"], "about:blank")
+        if status == 401:
+            self.assertEqual(headers.get("www-authenticate"), "Bearer")
+
+    def test_both_backends_and_access_contract(self):
+        with identity() as (fixture, certificate, trust):
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                for provider in PROVIDERS:
+                    with self.subTest(framework=framework, provider=provider.name):
+                        with backend(framework, provider, fixture, certificate, trust) as (port, origin):
+                            self.exercise(port, origin, framework, provider)
+                            print(f"PASS {framework} / {provider.name}", flush=True)
+
+    def test_discovery_origin_and_issuer(self):
+        with identity() as (fixture, certificate, trust), companion(fixture, IdentityFixture) as keys:
+            issuer = f"https://localhost:{fixture.server_port}"
+            key_origin = f"https://localhost:{keys.server_port}"
+            fixture.jwks_origin = key_origin
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
+                with backend(framework, AUTH0, fixture, certificate, trust,
+                             OIDC_ENDPOINT_ORIGINS=key_origin) as (port, origin):
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 200)
+                    self.assert_response(call(port, "messages/protected",
+                                              token(origin, AUTH0, key_url=key_origin + "/malicious")), 200)
+                    self.assert_response(call(port, "messages/protected",
+                                              token(origin, AUTH0, signer=OTHER_KEY,
+                                                    key_url=key_origin + "/malicious")), 401)
+                self.assertFalse(getattr(keys, "token_key_url_requested", False))
+                fixture.jwks_origin = "http://localhost:" + str(keys.server_port)
+                with backend(framework, AUTH0, fixture, certificate, trust,
+                             OIDC_ENDPOINT_ORIGINS=key_origin) as (port, origin):
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
+                fixture.jwks_origin = issuer
+                fixture.discovery_issuer = issuer + "/other/"
+                try:
+                    with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
+                        self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
+                finally:
+                    del fixture.discovery_issuer
+                    fixture.jwks_origin = key_origin
+
+    def test_discovery_backchannels_reject_redirects(self):
+        with identity() as (fixture, certificate, trust):
+            fixture.redirect_jwks = True
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
+
+    def test_discovery_and_keys_fail_closed(self):
+        with identity() as (fixture, certificate, trust):
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                fixture.bad_discovery = True
+                with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
+                    self.assert_response(call(port, "health"), 200)
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
+                fixture.bad_discovery = False
+                fixture.jwks_origin = f"https://localhost:{fixture.server_port}/unavailable"
+                with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
+                del fixture.jwks_origin
+
+    def test_invalid_trust_configuration_prevents_startup(self):
+        with identity() as (fixture, certificate, trust):
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                for key, value in (
+                    ("OIDC_ISSUER", "http://issuer.example/"),
+                    ("OIDC_AUDIENCE", SPA),
+                    ("OIDC_CLIENT_ID", ""),
+                    ("OIDC_ENDPOINT_ORIGINS", "http://keys.example.test"),
+                ):
+                    with self.subTest(framework=framework, key=key, value=value):
+                        with backend(framework, AUTH0, fixture, certificate, trust, invalid="OIDC_", **{key: value}):
+                            pass
+
+    def exercise(self, port, origin, framework, provider):
+        get = lambda path, bearer=None: call(port, path, bearer)
+        self.assert_response(get("info"), 200, {"framework": framework, "provider": origin + provider.issuer_path})
+        self.assert_response(get("health"), 200, {"status": "up"})
+        self.assert_response(get("messages/public"), 200, {"text": "This is a public message."})
+        self.assert_response(get("messages/public", "unused-bearer"), 200)
+        ordinary = token(origin, provider)
+        self.assert_response(get("missing"), 401 if framework == "Spring Boot" else 404)
+        self.assert_response(get("missing", ordinary), 404)
+        self.assert_response(call(port, "messages/public", accept="text/plain"), 406)
+        wrong_method = call(port, "messages/public", ordinary, verb="PUT")
+        self.assert_response(wrong_method, 405)
+        methods = next(value for key, value in wrong_method[2].items() if key.lower() == "allow")
+        self.assertEqual({method.strip() for method in methods.split(",")}, {"GET", "HEAD"})
+        self.assertEqual(call(port, "messages/protected", verb="HEAD")[0], 401)
+        self.assert_response(call(port, "messages/protected", ordinary, verb="PUT"), 405)
+        customer = "messages/protected/customer"
+        protected = "messages/protected"
+        admin = "messages/admin"
+        for path in (protected, customer, admin):
+            self.assert_response(get(path), 401)
+
+        self.assert_response(get(protected, ordinary), 200, {"text": "This is a protected message."})
+        for credential in (
+            "malformed", token(origin, provider, signer=OTHER_KEY), token(origin, provider, exp=10),
+            token(origin, provider, algorithm="PS256"), token(origin, provider, algorithm="none"),
+            token(origin, provider, aud="other-resource"), token(origin, provider, iss="https://other.invalid/"),
+            token(origin, provider, nbf=int(time.time()) + 300),
+            token(origin, provider, kind="id", permissions=["read:customer", "read:admin-messages"]),
+        ):
+            self.assert_response(get(protected, credential), 401)
+        for overrides in ({"exp": None}, {"sub": None}, {"sub": ""}, {"typ": "id+jwt"}, {"aud": [provider.audience, SPA]}):
+            self.assert_response(get(protected, token(origin, provider, **overrides)), 401)
+        self.assert_response(get(protected, token(origin, provider, typ="at+jwt", client_id=SPA, jti="example")), 200)
+        self.assert_response(get(protected, token(origin, provider, typ="application/at+jwt")), 200)
+        self.assert_response(get(protected, token(origin, provider, typ=None)), 200)
+        self.assert_response(get(protected, token(origin, provider, aud=[provider.audience, origin + "/userinfo"])), 200)
+        for overrides in (
+            {"permissions": None}, {"permissions": "read:customer"}, {"permissions": ["read:customer", 1]},
+            {"permissions": {"value": "read:customer"}}, {"permissions": ["READ:CUSTOMER"]},
+            {"permissions": [], "Permissions": ["read:customer"]},
+            {"scope": "read:customer", "groups": ["Administrators"]},
+        ):
+            credential = token(origin, provider, **overrides)
+            self.assert_response(get(protected, credential), 200)
+            self.assert_response(get(customer, credential), 403)
+        only_admin = token(origin, provider, ["read:admin-messages"])
+        self.assert_response(get(customer, only_admin), 403)
+        self.assert_response(get(admin, only_admin), 200)
+        self.assert_response(get(admin, ordinary), 403)
+        for_customer = token(origin, provider, ["read:customer", "unknown"])
+        self.assert_response(get(customer, for_customer), 200, {"text": "This is a customer message for demo-subject."})
+        self.assert_response(get(admin, for_customer), 403)
+        administrator = token(origin, provider, ["read:customer", "read:admin-messages"])
+        self.assert_response(get(admin, administrator), 200, {"text": "This is an admin message."})
+        self.assert_response(get(customer, administrator), 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

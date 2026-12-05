@@ -1,0 +1,70 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using OidcDemo.BusinessLayer;
+using OidcDemo.Configuration;
+using OidcDemo.PresentationLayer;
+
+var builder = WebApplication.CreateBuilder(args);
+// Set the issuer, public client and dedicated API resource in .env. See docs/adapting-identity-providers.md.
+var settings = new DemoSettings(
+    builder.Configuration["OIDC_ISSUER"] ?? builder.Configuration["Oidc:Issuer"]!,
+    builder.Configuration["OIDC_CLIENT_ID"] ?? builder.Configuration["Oidc:ClientId"]!,
+    builder.Configuration["OIDC_AUDIENCE"] ?? builder.Configuration["Oidc:Audience"]!,
+    (builder.Configuration["OIDC_ENDPOINT_ORIGINS"] ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+if (!settings.IsValid()) throw new InvalidOperationException("Invalid OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE or OIDC_ENDPOINT_ORIGINS");
+builder.Services.AddSingleton(settings);
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.Authority = settings.Issuer;
+        options.RequireHttpsMetadata = true;
+        options.Audience = settings.Audience;
+        options.MapInboundClaims = false;
+        options.IncludeErrorDetails = false;
+        options.BackchannelHttpHandler = new TrustedOidcBackchannel(settings);
+        options.BackchannelTimeout = TimeSpan.FromSeconds(8);
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            IssuerValidator = (issuer, _, _) => issuer == settings.Issuer
+                ? issuer : throw new SecurityTokenInvalidIssuerException(),
+            ValidateAudience = true,
+            IgnoreTrailingSlashWhenValidatingAudience = false,
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
+            RequireSignedTokens = true,
+            ValidateIssuerSigningKey = true,
+            // Adapt only to a documented trusted asymmetric algorithm. See docs/adapting-identity-providers.md.
+            ValidAlgorithms = ["RS256"],
+            TypeValidator = (type, token, parameters) =>
+                type is "JWT" or "at+jwt" or "application/at+jwt" ||
+                (string.IsNullOrEmpty(type) && token is JsonWebToken jwt &&
+                    !jwt.TryGetHeaderValue<JsonElement>("typ", out _))
+                    ? type ?? "" : throw new SecurityTokenInvalidTypeException(),
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+        options.Events = JwtPolicy.Events(settings);
+    });
+
+// Enforce application permissions independently of the SPA. See docs/adapting-identity-providers.md.
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("ReadCustomer", p => p.RequireClaim("permissions", "read:customer"));
+    options.AddPolicy("ReadAdminMessages", p => p.RequireClaim("permissions", "read:admin-messages"));
+});
+
+builder.Services.AddSingleton<MessageService>();
+builder.Services.AddControllers(options => options.ReturnHttpNotAcceptable = true)
+    .ConfigureApiBehaviorOptions(options => options.SuppressMapClientErrors = true);
+builder.Services.AddExceptionHandler<ApiProblems>();
+builder.Services.AddProblemDetails();
+
+var app = builder.Build();
+app.UseExceptionHandler();
+app.UseStatusCodePages(context => ApiProblems.WriteAsync(context.HttpContext, context.HttpContext.Response.StatusCode));
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers().RequireAuthorization();
+app.Run();

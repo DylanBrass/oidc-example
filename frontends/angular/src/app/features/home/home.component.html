@@ -1,0 +1,22 @@
+<h1>OIDC Reference</h1>
+<p>
+  Explore OAuth 2.0, OpenID Connect, PKCE, and single sign-on. Use the API
+  Playground to see which requests the resource server allows.
+</p>
+<dl>
+  <dt>Frontend</dt>
+  <dd>Angular</dd>
+  <dt>Backend</dt>
+  <dd>
+    {{ info()?.framework ?? (response() ? "Backend unavailable" : "Loading…") }}
+  </dd>
+  <dt>Identity provider</dt>
+  <dd>{{ config.issuer }}</dd>
+  <dt>Authentication</dt>
+  <dd>{{ session.user() ? "Signed in" : "Signed out" }}</dd>
+</dl>
+@if (info(); as active) {
+  @if (active.provider !== config.issuer) {
+    <p role="alert">Frontend and backend provider configurations differ.</p>
+  }
+}

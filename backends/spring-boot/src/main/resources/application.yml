@@ -1,0 +1,14 @@
+server:
+  port: 8080
+  shutdown: graceful
+  forward-headers-strategy: none
+spring:
+  web:
+    resources:
+      add-mappings: false
+demo:
+  # Public client and dedicated API resource come from .env. See docs/adapting-identity-providers.md.
+  issuer: ${OIDC_ISSUER:https://identity.example.invalid/}
+  client-id: ${OIDC_CLIENT_ID:demo-spa}
+  audience: ${OIDC_AUDIENCE:https://api.example.invalid}
+  endpoint-origins: ${OIDC_ENDPOINT_ORIGINS:}

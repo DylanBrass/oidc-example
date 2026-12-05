@@ -1,0 +1,30 @@
+# REST API
+
+The SPA calls the API on its own origin. Mapped endpoints require authentication by default. Public messages, framework information and health checks explicitly allow anonymous requests. Framework routing determines 404 and 405. Spring Security can return 401 before routing an unauthenticated request to an unknown or unsupported protected route. Responses with a body use JSON. Use an OAuth access token in the `Authorization: Bearer <access-token>` header for protected operations. The API validates the token and enforces the permissions below.
+
+| Method | Path | Requirement | Successful response |
+|---|---|---|---|
+| GET | `/api/messages/public` | Anonymous | `{"text":"This is a public message."}` |
+| GET | `/api/messages/protected` | Signed in | `{"text":"This is a protected message."}` |
+| GET | `/api/messages/protected/customer` | `read:customer` | `{"text":"This is a customer message for user-123."}` |
+| GET | `/api/messages/admin` | `read:admin-messages` | `{"text":"This is an admin message."}` |
+| GET | `/api/info` | Anonymous | `{"framework":"Spring Boot","provider":"https://identity.example.com/"}` |
+| GET | `/api/health` | Anonymous | `{"status":"up"}` |
+
+Use the route spellings shown in the table. Framework routing can handle capitalization and trailing slashes differently. Each GET route also supports HEAD with the same authorization requirements and status, without a response body. ASP.NET Core reports its own framework name. The `provider` field contains the trusted issuer URI. Health indicates that the HTTP process can serve requests. The API retrieves signing keys from the configured identity provider when needed.
+
+Errors use `application/problem+json` and the fields `type`, `title`, and `status`. Authentication failures also include `WWW-Authenticate: Bearer`.
+
+```json
+{"type":"about:blank","title":"Forbidden","status":403}
+```
+
+| Code | Meaning |
+|---|---|
+| 200 | Operation succeeded |
+| 401 | Access token missing or invalid |
+| 403 | Required permission missing |
+| 404 | Route not found |
+| 405 | Method unsupported |
+| 406 | Requested response format is unavailable |
+| 500 | Unexpected server error |

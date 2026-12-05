@@ -1,0 +1,141 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  color: #eaf1fc;
+  background: #111923;
+  line-height: 1.6;
+  --line: #43546a;
+  --panel: #1c2837;
+  --accent: #9ce3ff;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+a {
+  color: var(--accent);
+}
+a[aria-current="page"] {
+  text-decoration-thickness: 0.18em;
+}
+header {
+  border-bottom: 1px solid var(--line);
+  background: #162232;
+}
+header > div,
+main {
+  width: min(76rem, 100% - 2rem);
+  margin-inline: auto;
+}
+header > div {
+  padding-block: 1rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+nav,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  align-items: center;
+}
+main {
+  padding-block: 2rem;
+}
+h1,
+h2 {
+  line-height: 1.2;
+}
+h1 {
+  font-size: clamp(2rem, 4vw, 3.3rem);
+  margin-top: 0;
+}
+h2 {
+  font-size: 1.2rem;
+}
+p {
+  max-width: 76ch;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border-radius: 0.35rem;
+  padding: 0.35rem 0.7rem;
+}
+button {
+  background: #143e54;
+  border: 1px solid #74bdd9;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+input {
+  background: #111923;
+  border: 1px solid var(--line);
+}
+input:not([type="checkbox"]) {
+  width: min(22rem, 100%);
+}
+:focus-visible {
+  outline: 3px solid #ffd083;
+  outline-offset: 3px;
+}
+.card,
+pre,
+dl {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  padding: 1rem;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.grid > * {
+  min-width: 0;
+}
+pre {
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+code {
+  overflow-wrap: anywhere;
+}
+dl {
+  display: grid;
+  grid-template-columns: minmax(6rem, auto) 1fr;
+  gap: 0.25rem 1rem;
+  width: fit-content;
+}
+dt {
+  font-weight: 650;
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+img {
+  border-radius: 0.4rem;
+  object-fit: cover;
+}
+.skip {
+  position: absolute;
+  transform: translateY(-200%);
+}
+.skip:focus {
+  transform: none;
+  background: #111923;
+  z-index: 1;
+  padding: 0.5rem;
+}
