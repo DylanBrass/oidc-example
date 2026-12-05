@@ -8,7 +8,7 @@ OAuth 2.0 lets a client obtain an **access token** for a resource server. The re
 
 OpenID Connect (OIDC) adds authentication to OAuth 2.0. With the `openid` scope, the client receives an **ID token** that identifies the user to that client. Provider discovery declares the endpoints and signing keys. Applications can ask the provider's UserInfo endpoint for additional profile claims.
 
-In the [authorization code flow with PKCE](architecture/uml/pkce.svg), the browser first receives a short-lived authorization code. The SPA exchanges the code for tokens and proves it started the request by supplying the verifier that matches its earlier PKCE challenge. Request state ties the callback to the browser session. The nonce binds the ID token to that sign-in request.
+In the [authorization code flow with PKCE](architecture/uml/pkce.svg), the browser first receives a short-lived authorization code. The SPA exchanges the code for tokens and proves it started the request by supplying the verifier that matches the PKCE challenge sent with the authorization request. Request state ties the callback to the browser session. The nonce binds the ID token to that sign-in request.
 
 ## Single sign-on and permissions
 

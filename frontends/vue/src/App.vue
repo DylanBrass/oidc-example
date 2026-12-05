@@ -69,7 +69,7 @@ watch(user, () => {
         </template>
       </div>
       <p v-if="failed" role="alert">
-        The identity provider is unavailable or the session operation failed.
+        The sign-in or sign-out request could not be completed. Try again.
       </p>
       <p v-else-if="restoreFailed && !user" role="alert">
         The session could not be restored. Log in to continue.

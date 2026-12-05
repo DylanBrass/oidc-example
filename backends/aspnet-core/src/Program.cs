@@ -6,7 +6,6 @@ using OidcDemo.Configuration;
 using OidcDemo.PresentationLayer;
 
 var builder = WebApplication.CreateBuilder(args);
-// Set the issuer, public client and dedicated API resource in .env. See docs/adapting-identity-providers.md.
 var settings = new DemoSettings(
     builder.Configuration["OIDC_ISSUER"] ?? builder.Configuration["Oidc:Issuer"]!,
     builder.Configuration["OIDC_CLIENT_ID"] ?? builder.Configuration["Oidc:ClientId"]!,
@@ -23,8 +22,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.Audience = settings.Audience;
         options.MapInboundClaims = false;
         options.IncludeErrorDetails = false;
-        // The default handler's registered-claim parser rejects arrays for optional claims
-        // consumed by the configured purpose rules. Use JWT Bearer's built-in alternate validator.
+        // The default JsonWebTokenHandler rejects array-valued azp before purpose evaluation.
+        // JwtSecurityTokenHandler preserves that JSON shape for the configured rules.
         options.UseSecurityTokenValidators = true;
         var metadataAddress = new Uri(settings.Issuer.TrimEnd('/') + "/.well-known/openid-configuration");
         options.MetadataAddress = metadataAddress.AbsoluteUri;

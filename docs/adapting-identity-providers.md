@@ -1,6 +1,6 @@
 # Adapt the applications to an identity provider
 
-The reference configuration targets Auth0 with a custom API, RS256, and RBAC permissions in the access token. Local signed fixtures exercise the two explicit configurations with the same backend builds. For the owner’s live observations and their limits, see the [Auth0 and Authentik connection guide](testing-auth0-and-authentik.md). Standard OIDC discovery and sign-in can work even when the provider's access-token format, API audience, permission claims, or logout require changes. RFC 9068 is optional. This API accepts signed JWTs, so opaque tokens and introspection are outside the example.
+The connection examples cover an Auth0 custom API and a dedicated Authentik provider. Local signed fixtures exercise both token contracts against the same backend builds. Confirm the signed token and permission contract in your deployment using the [Auth0 and Authentik connection guide](testing-auth0-and-authentik.md). Standard OIDC discovery and sign-in can work even when the provider's access-token format, API audience, permission claims, or logout require changes. RFC 9068 is optional. This API accepts signed JWTs, so opaque tokens and introspection are outside the example.
 
 A **role** groups users or capabilities. A **permission** grants an application action, such as `read:customer`. An **OAuth scope** describes delegated access requested by a client and granted by an authorization server. A client asking for a scope does not automatically give a user an application permission. Keep the existing permission checks when switching providers. See [provider-side setup](configuring-provider-permissions.md) to issue the expected claim or [direct role checks](using-role-based-authorization.md) if the client's policy requires them.
 
@@ -37,11 +37,18 @@ for segment in (header, payload):
 Fictional access-token fragments:
 
 ```json
-{"alg":"RS256","typ":"JWT","kid":"example-key"}
+{ "alg": "RS256", "typ": "JWT", "kid": "example-key" }
 ```
 
 ```json
-{"iss":"https://identity.example.com/","sub":"user-123","aud":"https://api.example.com","iat":1780000000,"exp":1780003600,"permissions":["read:customer"]}
+{
+  "iss": "https://identity.example.com/",
+  "sub": "user-123",
+  "aud": "https://api.example.com",
+  "iat": 1780000000,
+  "exp": 1780003600,
+  "permissions": ["read:customer"]
+}
 ```
 
 An ID token would ordinarily have `"aud":"example-spa"` and a nonce. Compare both actual tokens. Inspect `alg`, optional `typ`, `iss`, all `aud` values, `exp`, applicable `nbf`, `sub`, scopes, permissions, and any client or purpose claims required by the provider. A decoded claim or a successful sign-in proves neither authenticity nor an issuer guarantee. The SPA validates the ID token with its OIDC integration and reads the decoded access-token permissions for navigation. The API independently validates the access token.
@@ -50,7 +57,7 @@ If the provider already meets the contract, the configured HTTPS endpoint policy
 
 ## 2. Request the resource using one mechanism
 
-**What and when.** Change the request only when provider documentation or the token shows the current request selects the wrong resource. The baseline uses the API identifier with Auth0's `audience` parameter. A server that supports RFC 8707 may use `resource`; Entra v2 uses an API-specific delegated scope.
+**What and when.** Change the request only when provider documentation or the token shows the current request selects the wrong resource. The reference clients send the API identifier in the `audience` parameter used by the Auth0 configuration. A server that supports RFC 8707 may use `resource`; Entra v2 uses an API-specific delegated scope.
 
 **Where and how.** In `oidcSettings`, replace the relevant property. Use `customParamsCodeRequest` only if the server requires the resource again in the code exchange. Leave the callback URI, PKCE, state and nonce handling intact. [Angular settings](../frontends/angular/src/app/core/auth/oidc.ts) · [Vue settings](../frontends/vue/src/auth/oidc.ts) · [React settings](../frontends/react/src/auth/oidc.ts) · [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707.html)
 
@@ -72,34 +79,38 @@ For a scope-only provider, remove the resource-request property and put the docu
 
 **Where and how.** Change the claim in `can` in [Angular](../frontends/angular/src/app/core/auth/token.ts), [Vue](../frontends/vue/src/auth/token.ts), and [React](../frontends/react/src/auth/token.ts). Change the guarded converter in Spring's [SecurityConfig](../backends/spring-boot/src/main/java/example/oidc/configuration/SecurityConfig.java) and change both the [JWT shape check](../backends/aspnet-core/src/Configuration/JwtPolicy.cs) and [native policies](../backends/aspnet-core/src/Program.cs) in .NET. Keep the routes, requested authorities, and REST endpoints.
 
+For an issuer that puts permissions under the literal key `https://app.example.com/permissions`, use that key in the frontend predicate:
+
 ```ts
-// In each can(), use the same existing claimStrings decoder.
-claimStrings(decodeSelected(bearer(user)).permissions).includes(permission);
-// If the access token has a literal namespaced key:
-claimStrings(decodeSelected(bearer(user))["https://app.example.com/permissions"]).includes(permission);
+return claimStrings(
+  decodeSelected(bearer(user))["https://app.example.com/permissions"],
+).includes(permission);
 ```
+
+In Spring, use the same literal key in the authority converter and the claim-shape check. Keep the empty authority prefix and the route policies.
 
 ```java
-// Spring SecurityConfig, use the same literal in the shape gate.
-permissions.setAuthoritiesClaimName("permissions"); // before
-permissions.setAuthoritiesClaimName("https://app.example.com/permissions"); // after
-// Keep setAuthorityPrefix("") and existing hasAuthority checks.
+permissions.setAuthoritiesClaimName("https://app.example.com/permissions");
 ```
 
+In ASP.NET Core, use the same literal key throughout the permission-shape and claim cleanup logic in `JwtPolicy.Events` and in both policies registered in `Program.cs`.
+
 ```csharp
-// Program.cs, inside AddAuthorization
-options.AddPolicy("ReadCustomer", p => p.RequireClaim("permissions", "read:customer"));
-// Change both policies and all "permissions" occurrences in JwtPolicy.Events together.
 options.AddPolicy("ReadCustomer", p =>
     p.RequireClaim("https://app.example.com/permissions", "read:customer"));
+options.AddPolicy("ReadAdminMessages", p =>
+    p.RequireClaim("https://app.example.com/permissions", "read:admin-messages"));
 ```
 
 If the issuer emits `{"groups":["demo-customers","unrelated-admin"]}`, use an explicit mapping instead of a rename. In a TypeScript `can`, replace the permission expression with:
 
 ```ts
 const groups = claimStrings(decodeSelected(bearer(user)).groups);
-return (permission === "read:customer" && groups.includes("demo-customers"))
-    || (permission === "read:admin-messages" && groups.includes("demo-administrators"));
+return (
+  (permission === "read:customer" && groups.includes("demo-customers")) ||
+  (permission === "read:admin-messages" &&
+    groups.includes("demo-administrators"))
+);
 ```
 
 In Spring replace the `setJwtGrantedAuthoritiesConverter` lambda. Native signature and standard claims validation still precede this converter. Import `java.util.ArrayList`, `org.springframework.security.core.GrantedAuthority`, and `org.springframework.security.core.authority.SimpleGrantedAuthority`.
@@ -118,9 +129,13 @@ jwtAuthentication.setJwtGrantedAuthoritiesConverter(jwt -> {
 In .NET keep the native `RequireClaim` policies and substitute this for the permissions shape block in `OnTokenValidated`, using the existing parsed `payload`. Add `using System.Security.Claims;`. Remove all incoming permission claims before adding derived claims, including case variants matched by native claim policy lookup.
 
 ```csharp
-var identity = (ClaimsIdentity)context.Principal!.Identity!;
-foreach (var claim in identity.FindAll("permissions").ToArray())
-    identity.RemoveClaim(claim);
+var principal = context.Principal!;
+foreach (var currentIdentity in principal.Identities)
+    foreach (var claim in currentIdentity.Claims.Where(candidate =>
+        string.Equals(candidate.Type, "permissions", StringComparison.OrdinalIgnoreCase)).ToArray())
+        currentIdentity.RemoveClaim(claim);
+
+var identity = (ClaimsIdentity)principal.Identity!;
 if (payload.RootElement.TryGetProperty("groups", out var groups) &&
     groups.ValueKind == JsonValueKind.Array &&
     groups.EnumerateArray().All(group => group.ValueKind == JsonValueKind.String))
@@ -135,18 +150,18 @@ if (payload.RootElement.TryGetProperty("groups", out var groups) &&
 
 ## 4. Keep mutually exclusive API token validation
 
-Set `OIDC_ACCESS_TOKEN_CHECK` to explicit requirements the trusted issuer guarantees only this API's access tokens can satisfy. It is required at backend startup even when the client ID and API audience are distinct. Equal values are accepted at configuration time and do not select a policy. The rules apply after native JWT authentication and before permission checks. An unmet rule or ambiguous payload produces 401 on protected routes. The rules never grant permissions.
+Set `OIDC_ACCESS_TOKEN_CHECK` to explicit requirements the trusted issuer guarantees only this API's access tokens can satisfy. Both backends require the setting at startup for distinct and shared audiences. Equal values are accepted at configuration time and do not select a policy. The rules apply after native JWT authentication and before permission checks. An unmet rule or ambiguous payload produces 401 on protected routes. The rules never grant permissions.
 
 ### Rule format
 
 Use a comma-separated list of positive requirements. Every entry must match. Surrounding whitespace is trimmed from entries, names, and configured values. Claim strings in tokens are compared as issued. Compose handles the outer quotes in `.env`.
 
-| Entry | Required JSON shape and value |
-|---|---|
-| `name` | One present, nonblank JSON string. An array fails, even when it contains one nonblank string. |
-| `name=value` | A nonblank string equal to the literal, or a nonempty array entirely of nonblank strings with the literal as one element. This applies to every claim name. |
-| `name,name=value` | The scalar string must equal the literal. |
-| `aud=api,aud=userinfo` | Both values must be present, in either order. A single scalar cannot satisfy both. The same holds for `roles=customer,roles=admin`. |
+| Entry                  | Required JSON shape and value                                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                 | One present, nonblank JSON string. An array fails, even when it contains one nonblank string.                                                               |
+| `name=value`           | A nonblank string equal to the literal, or a nonempty array entirely of nonblank strings with the literal as one element. This applies to every claim name. |
+| `name,name=value`      | The scalar string must equal the literal.                                                                                                                   |
+| `aud=api,aud=userinfo` | Both values must be present, in either order. A single scalar cannot satisfy both. The same holds for `roles=customer,roles=admin`.                         |
 
 Names are case-sensitive top-level keys matching `[A-Za-z_][A-Za-z0-9_-]*`. Literal values use ordinal, case-sensitive comparison. For example, `aud=api` accepts `"aud":"api"` and `"aud":["api","userinfo"]`. It rejects `"aud":"other-api"`, `"aud":[]`, and `"aud":["api",null]`. Missing claims, blank strings, objects, numbers, booleans, nulls, and arrays containing a blank, null, nested array, or nonstring fail the check. Duplicate JSON members are rejected before evaluation. Duplicate rules such as `aud=api, aud = api` are invalid after trimming.
 
@@ -195,55 +210,55 @@ Standard logout uses Angular's [getEndSessionUrl/logoffLocal](../frontends/angul
 
 ## 6. Rebuild and verify
 
-Use `docker compose up --build --force-recreate` at the root with the new `.env`. Open the configured public URL, normally `http://localhost:3000`. Sign in from a direct protected URL, check the return route and profile, reload, run the Playground with and without the bearer, and sign out. A build is necessary because the SPA embeds the public settings. If you already switched without signing out, clear the old application's site session in the browser.
+Use `docker compose up --build --force-recreate` at the root with the new `.env`. Open the configured public URL. The local default is `http://localhost:3000`. Sign in from a direct protected URL, check the return route and profile, reload, run the Playground with and without the bearer, and sign out. A build is necessary because the SPA embeds the public settings. If you already switched without signing out, clear the old application's site session in the browser.
 
-| Caller | Public | Protected | Customer | Administration |
-|---|---:|---:|---:|---:|
-| Anonymous | 200 | 401 | 401 | 401 |
-| Authenticated, no permissions | 200 | 200 | 403 | 403 |
-| Customer only | 200 | 200 | 200 | 403 |
-| Administration only | 200 | 200 | 403 | 200 |
-| Both permissions | 200 | 200 | 200 | 200 |
+| Caller                        | Public | Protected | Customer | Administration |
+| ----------------------------- | -----: | --------: | -------: | -------------: |
+| Anonymous                     |    200 |       401 |      401 |            401 |
+| Authenticated, no permissions |    200 |       200 |      403 |            403 |
+| Customer only                 |    200 |       200 |      200 |            403 |
+| Administration only           |    200 |       200 |      403 |            200 |
+| Both permissions              |    200 |       200 |      200 |            200 |
 
 Both APIs authenticate a supplied bearer on public routes. An invalid bearer yields 401 in Spring Security. ASP.NET Core can still serve the route anonymously. See the [REST API reference](rest-api.md).
 
 Also test the corresponding direct routes and navigation links. Use a controlled fixture to verify 401 for ID-token substitution under the chosen issuer contract, a wrong issuer or resource, missing or expired expiry, an invalid signature, an unsigned JWT, and an unapproved algorithm. Also verify the documented acceptance of additional audiences under the positive rule. Confirm malformed and unknown grants cannot pass a permission policy. See [verification commands](testing.md).
 
-| Symptom | Check |
-|---|---|
-| Sign-in fails before redirect | Exact issuer and discovery, authorization endpoint origin, client registration |
-| Blocked browser request | Provider CORS for the SPA and Nginx CSP for the exact HTTPS identity origins |
+| Symptom                             | Check                                                                                                                        |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in fails before redirect       | Exact issuer and discovery, authorization endpoint origin, client registration                                               |
+| Blocked browser request             | Provider CORS for the SPA and Nginx CSP for the exact HTTPS identity origins                                                 |
 | Callback mismatch or exchange fails | Registered callback including scheme/port, PKCE S256, state, public-client token exchange and one resource request mechanism |
-| Protected API returns 401 | Bearer present, actual access token, dedicated audience, issuer, signature, type and time |
-| API returns 403 | Exact claim spelling, all-string array, exact permission values and current assignment |
-| Logout appears ineffective | Local session cleared, discovered end-session endpoint and redirect registration, upstream federation |
+| Protected API returns 401           | Bearer present, actual access token, dedicated audience, issuer, signature, type and time                                    |
+| API returns 403                     | Exact claim spelling, all-string array, exact permission values and current assignment                                       |
+| Logout appears ineffective          | Local session cleared, discovered end-session endpoint and redirect registration, upstream federation                        |
 
 To add a permission-protected feature, follow the explicit customer and admin guards in [Angular app.routes](../frontends/angular/src/app/app.routes.ts), the `requiresAuth` and `permission` metadata in [Vue Router](../frontends/vue/src/router.ts), or the `RequireAccess` prop in [React App](../frontends/react/src/App.tsx). Add the API operation to its registry and call it from the feature. Keep route and navigation policy separate from HTTP operations. Add a controller method and its `hasAuthority` rule in Spring or a named `RequireClaim` policy and `[Authorize(Policy = "...")]` in .NET.
 
 ## Provider recipes
 
-These source alternatives are documented against the linked APIs. They have not been executed against live providers. The local fixtures test both documented rule configurations against the same builds. Apply only the amendments warranted by the selected token contract.
+The Auth0 and Authentik examples have local signed-fixture coverage. The other recipes describe provider-specific adaptations. Verify each against the target provider and apply only the changes that its token contract requires.
 
 ### Auth0
 
-| Unchanged | .env | SPA source | API source | Prerequisites |
-|---|---|---|---|---|
+| Unchanged                                  | .env                                         | SPA source      | API source                               | Prerequisites                                        |
+| ------------------------------------------ | -------------------------------------------- | --------------- | ---------------------------------------- | ---------------------------------------------------- |
 | Entire baseline for native API permissions | Tenant issuer, public client, API Identifier | Keep `audience` | Set the positive dedicated-audience rule | Enable RBAC and include permissions in the API token |
 
 `customParamsAuthRequest: { audience: config.audience }` and `extraQueryParams: { audience: config.audience }` are already the required settings. If adapting from an RFC 8707 deployment, replace `{ resource: ... }` or `resource: ...` with those existing properties. `{"permissions":["read:customer"]}` works unchanged. Use the namespaced example in step 3 if the tenant sends a literal URL claim instead. Configure `OIDC_ACCESS_TOKEN_CHECK="aud=https://api.example.com"` with your actual API identifier. Auth0 JWT dialects, including RFC 9068, can satisfy the rule when the API audience is reserved for access tokens. Check RS256 and the registered RP return URL, then verify the full matrix and actual logout. [Auth0 RBAC](https://auth0.com/docs/get-started/apis/enable-role-based-access-control-for-apis) · [Auth0 RP logout](https://auth0.com/docs/authenticate/login/logout/log-users-out-of-auth0)
 
 ### Authentik
 
-| Unchanged | .env | SPA source | Backend source |
-|---|---|---|---|
+| Unchanged                                             | .env                                                                                                                                                                      | SPA source                                                               | Backend source                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------- |
 | PKCE, native JWT validation, strict permissions array | Dedicated issuer, public client ID as audience, scopes `openid profile email oidc_demo`, and `OIDC_ACCESS_TOKEN_CHECK="azp=demo-spa,uid,scope"` with the actual client ID | Keep the current audience parameter and permission reader for this setup | Keep the configured rule evaluator |
 
 In Authentik 2025.10.2, the access-token serializer adds `azp`, `uid`, and `scope`. Nonce and mapped permissions can be shared by both token kinds. Use the [connection guide](testing-auth0-and-authentik.md#2-authentik) to verify exact values, JSON types, and ID-token rejection. Apply only to a dedicated issuer with controlled grants and mappings that reserve the complete discriminator for access tokens. For scalar `azp` enforcement, configure `azp,azp=demo-spa,uid,scope`. A shared audience alone cannot establish purpose. [Authentik 2025.10.2 token serializer](https://github.com/goauthentik/authentik/blob/version/2025.10.2/authentik/providers/oauth2/id_token.py)
 
 ### Amazon Cognito
 
-| Unchanged | .env | SPA source | API source | Prerequisites |
-|---|---|---|---|---|
+| Unchanged                                          | .env                                                          | SPA source                                     | API source                                                                      | Prerequisites                                   |
+| -------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------- |
 | Read policies and signature/issuer/lifetime checks | User-pool issuer, public client, resource URI, allowed scopes | `resource`, exact hosted origin, hosted logout | Require `token_use=access` and expected `client_id` in addition to the resource | Managed login with resource-bound access tokens |
 
 Use `OIDC_ISSUER=https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE` and `OIDC_AUDIENCE=https://api.example.com`. Request the required public API scopes by their full identifiers. Apply steps 2 and 5 for the documented hosted domain. `{"token_use":"access","client_id":"example-spa","aud":"https://api.example.com","cognito:groups":["demo-customers"]}` illustrates the distinction between client and resource. Keep `permissions` if the provider-side trigger emits it. Otherwise replace `groups` with `cognito:groups` in step 3, including the corresponding Java and C# claim lookup.
@@ -253,7 +268,9 @@ If the provider guarantees a scalar `token_use` and `client_id` and independentl
 Use a fixed hosted logout URL in place of the standard end-session lookup. In Angular set `destination = url.href` inside the existing `try` and keep its `finally` cleanup. In Vue/React replace the discovery/signout block after `await manager.removeUser()` with the same URL construction and `location.assign(url.href)`. Use `this.config` for the client ID and logout URL in the Angular service.
 
 ```ts
-const url = trustedEndpoint("https://demo.auth.us-east-1.amazoncognito.com/logout");
+const url = trustedEndpoint(
+  "https://demo.auth.us-east-1.amazoncognito.com/logout",
+);
 url.searchParams.set("client_id", config.clientId);
 url.searchParams.set("logout_uri", config.logoutUrl);
 ```
@@ -262,15 +279,23 @@ Verify an absent/wrong resource, wrong client and wrong `token_use` each return 
 
 ### Keycloak
 
-| Unchanged | .env | SPA source | API source | Prerequisites |
-|---|---|---|---|---|
+| Unchanged           | .env                                          | SPA source                                                                                 | API source                                                   | Prerequisites                             |
+| ------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ----------------------------------------- |
 | Permission policies | Realm issuer, public SPA, API mapper audience | Remove Auth0 request parameter with default client scope, or request optional mapper scope | Prefer flat permissions, otherwise map only API client roles | API audience mapper only on access tokens |
 
-Use the [provider-side mapper](configuring-provider-permissions.md#keycloak) for a flat array. For `{"resource_access":{"demo-api":{"roles":["demo-customers"]}}}`, use step 3's same mapping but get the array from the intended API client only. In TS use an object guard `asClaims` already present in each token file:
+Use the [provider-side mapper](configuring-provider-permissions.md#keycloak) for a flat array. For `{"resource_access":{"demo-api":{"roles":["demo-customers"]}}}`, use step 3's same mapping but get the array from the intended API client only. Use the following object guard to read nested claims in TypeScript. Angular's token module includes `asClaims`. Add it to the Vue or React token module if you use this recipe.
 
 ```ts
+function asClaims(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
 const claims = decodeSelected(bearer(user));
-const groups = claimStrings(asClaims(asClaims(claims.resource_access)["demo-api"]).roles);
+const groups = claimStrings(
+  asClaims(asClaims(claims.resource_access)["demo-api"]).roles,
+);
 ```
 
 In Spring import `java.util.Map` and replace the initial groups lookup with the following. Keep the two exact mappings and the array gate.
@@ -298,39 +323,42 @@ if (payload.RootElement.TryGetProperty("resource_access", out var clients) &&
     if (names.Contains("demo-administrators")) identity.AddClaim(new Claim("permissions", "read:admin-messages"));
 }
 ```
+
 Keep the token validator when the issuer contract and supported header types match. A payload bearer marker does not replace the signed resource audience. Test a role under another client and a realm administrator role independently. [Keycloak token and audience mappers](https://www.keycloak.org/docs/latest/server_admin/)
 
 ### Microsoft Entra ID
 
-| Unchanged | .env | SPA source | API source | Prerequisites |
-|---|---|---|---|---|
+| Unchanged                                | .env                                                                                    | SPA source                    | API source                                                                     | Prerequisites                                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------ |
 | Public client flow and endpoint policies | Tenant-specific v2 issuer, distinct API app ID as aud, scope `api://API-ID/demo.access` | Remove Auth0 request property | Rename flat `roles` when values match and require the approved delegated scope | Dedicated API registration issuing v2 delegated tokens |
 
 A delegated token may have `{"scp":"demo.access","roles":["read:customer"]}`. The app role values are user entitlements in this configuration. If the issuer guarantees the exact single delegated scope string for this API, configure `OIDC_ACCESS_TOKEN_CHECK="scp,scp=demo.access"`. It requires a scalar claim equal to that literal. A token containing multiple space-delimited scopes does not satisfy this rule. For such a deployment, use another issuer-guaranteed discriminator or a separately reviewed authentication-layer extension. Keep the tenant issuer and API registration independent of the SPA and reject tokens for Microsoft Graph. If discovery has split origins, apply step 5. Test app-only and ID JWTs and a missing scope. [Entra access-token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference) · [Delegated and application permissions](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/app-integration/application-delegated-permission-access-tokens-identity-platform)
 
 ### Okta
 
-| Unchanged | .env | SPA source | API source | Prerequisites |
-|---|---|---|---|---|
+| Unchanged                                    | .env                                                   | SPA source                                                                                 | API source                                        | Prerequisites                            |
+| -------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------- |
 | JWT and API policy when the contract matches | Custom server issuer, API audience and approved scopes | Remove Auth0 parameter if resource is fixed by server; request any conditional claim scope | Use flat permissions or the scoped groups example | Custom authorization server for your API |
 
 Use `https://identity.example.com/oauth2/demo` rather than the org issuer for a custom API. A token with `{"groups":["demo-administrators"]}` requires step 3's explicit mapping on both tiers. With issuer-emitted `permissions`, keep the original converter. Check native token type and real audience and verify both a token for an Okta API and an ID token receive 401. [Okta authorization servers](https://developer.okta.com/docs/concepts/auth-servers/) · [Access token validation](https://developer.okta.com/docs/guides/validate-access-tokens/main/)
 
 ### Zitadel
 
-| Unchanged | .env | SPA source | API source | Prerequisites |
-|---|---|---|---|---|
+| Unchanged                            | .env                                                                    | SPA source                      | API source                                                                              | Prerequisites                                               |
+| ------------------------------------ | ----------------------------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | OIDC and action-specific permissions | Set project resource audience, request project audience and role scopes | Remove Auth0 audience parameter | Prefer a flat mapped claim; otherwise restrict nested roles by project and organization | JWT access tokens and dedicated project resource guarantees |
 
-A request can include `urn:zitadel:iam:org:project:id:123:aud` and `urn:zitadel:iam:org:projects:roles`. For a claim such as `{"urn:zitadel:iam:org:project:123:roles":{"demo-customers":{"456":"org.example"}}}`, check the literal claim, role key, and intended organization ID. Use these predicates at the same application mapping points as step 3. Replace the two role-membership decisions with the corresponding predicate calls. Continue to remove direct permission claims before issuing mapped claims in .NET.
+A request can include `urn:zitadel:iam:org:project:id:123:aud` and `urn:zitadel:iam:org:projects:roles`. For a claim such as `{"urn:zitadel:iam:org:project:123:roles":{"demo-customers":{"456":"org.example"}}}`, check the literal claim, role key, and intended organization ID. Use the object guard from the Keycloak example and apply the predicates at the mapping points in step 3. Replace the two role-membership decisions with the corresponding predicate calls. Continue to remove direct permission claims before issuing mapped claims in .NET.
 
 ```ts
 const claims = decodeSelected(bearer(user));
 const project = asClaims(claims["urn:zitadel:iam:org:project:123:roles"]);
 const hasGrant = (role: string) =>
   typeof asClaims(project[role])["456"] === "string";
-return (permission === "read:customer" && hasGrant("demo-customers"))
-    || (permission === "read:admin-messages" && hasGrant("demo-administrators"));
+return (
+  (permission === "read:customer" && hasGrant("demo-customers")) ||
+  (permission === "read:admin-messages" && hasGrant("demo-administrators"))
+);
 ```
 
 In the Spring authority converter from step 3, import `java.util.Map` and `java.util.function.Predicate`.
@@ -354,12 +382,13 @@ bool HasGrant(string role) =>
 if (HasGrant("demo-customers")) identity.AddClaim(new Claim("permissions", "read:customer"));
 if (HasGrant("demo-administrators")) identity.AddClaim(new Claim("permissions", "read:admin-messages"));
 ```
+
 Keep strict type checking in the application-side map. If ID tokens also contain the requested project audience and can satisfy the API checks, obtain a documented mutually exclusive access-token policy or stop. Test cross-organization roles and all audiences from both actual tokens. [Zitadel roles and project audience](https://zitadel.com/docs/guides/integrate/retrieve-user-roles)
 
 ### Duende IdentityServer
 
-| Unchanged | .env | SPA source | API source | Prerequisites |
-|---|---|---|---|---|
+| Unchanged                                               | .env                                              | SPA source                                           | API source                                             | Prerequisites                                                    |
+| ------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------- |
 | Entire build when the deployed contract already matches | Server issuer, resource, public client, API scope | When using standard resource indicators apply step 2 | Same permission and JWT policy unless issuance differs | JWT access token, dedicated API resource and appropriate license |
 
 If the server accepts the existing `audience` request and emits the same access-token claims, no source changes are needed. For a conventional resource-indicator configuration change Angular to `customParamsAuthRequest: { resource: config.audience }` and Vue/React to `resource: config.audience`, and include the API scope in `OIDC_SCOPES`. A single permission must still serialize as `{"permissions":["read:customer"]}`, not as a scalar. Test the one-permission case and an ID token issued to the SPA. [Duende resource indicators](https://docs.duendesoftware.com/identityserver/fundamentals/resources/isolation/) · [Duende claims](https://docs.duendesoftware.com/identityserver/fundamentals/claims/)

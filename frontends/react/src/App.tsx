@@ -34,7 +34,7 @@ function Header() {
       await action();
     } catch {
       setError(
-        "The identity provider is unavailable or the session operation failed.",
+        "The sign-in or sign-out request could not be completed. Try again.",
       );
     } finally {
       setPending(false);
@@ -103,7 +103,7 @@ function Callback() {
       <h1>Authentication error</h1>
       <p role="alert">
         {error
-          ? "The provider declined sign-in or could not be reached. Try logging in again."
+          ? "Sign-in could not be completed. Start a new sign-in and try again."
           : "The sign-in callback has no active request."}
       </p>
     </>

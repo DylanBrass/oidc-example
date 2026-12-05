@@ -23,7 +23,6 @@ export function buildConfig(): PublicConfig {
   const publicUrl = environment.APP_PUBLIC_URL;
   requireAppOrigin(publicUrl, location.origin);
   return {
-    // Set the public client and dedicated API resource in .env. See docs/adapting-identity-providers.md.
     issuer: environment.OIDC_ISSUER,
     clientId: environment.OIDC_CLIENT_ID,
     audience: environment.OIDC_AUDIENCE,

@@ -21,7 +21,7 @@ export function oidcSettings(config: PublicConfig): UserManagerSettings {
     filterProtocolClaims: false,
     monitorSession: false,
     automaticSilentRenew: false,
-    // The reference providers use the audience request parameter. See docs/adapting-identity-providers.md.
+    // See docs/adapting-identity-providers.md for other resource request parameters.
     extraQueryParams: { audience: config.audience },
   };
 }

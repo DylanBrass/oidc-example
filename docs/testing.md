@@ -6,7 +6,13 @@ for app in angular vue react; do
 done
 node --test frontends/build-config.test.mjs
 (cd backends/spring-boot && ./gradlew build)
-(cd backends/aspnet-core && dotnet restore tests --locked-mode && dotnet test tests --no-restore -c Release)
+(
+  cd backends/aspnet-core &&
+    dotnet restore tests --locked-mode &&
+    dotnet format src --verify-no-changes --no-restore &&
+    dotnet format tests --verify-no-changes --no-restore &&
+    dotnet test tests --no-restore -c Release
+)
 
 python3 -m venv /tmp/oidc-reference-test
 /tmp/oidc-reference-test/bin/pip install -r tests/integration/requirements.txt
@@ -38,4 +44,4 @@ for frontend in angular vue react; do
 done
 ```
 
-Live verification is separate. Set up a real tenant using the [Auth0 and Authentik connection guide](testing-auth0-and-authentik.md), check actual token issuance and work through the [shared access matrix](adapting-identity-providers.md#6-rebuild-and-verify). For a provider adaptation also test its origin, purpose and audience guarantees, and logout behavior for that provider.
+For live verification, configure a test tenant, verify its token claims, and work through the access matrix. Check endpoint origins, token purpose, audience binding, and logout behavior for each provider configuration you plan to deploy. [Connection guide](testing-auth0-and-authentik.md) · [Access matrix](adapting-identity-providers.md#6-rebuild-and-verify)
