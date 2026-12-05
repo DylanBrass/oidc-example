@@ -101,11 +101,11 @@ return (permission === "read:customer" && groups.includes("demo-customers"))
     || (permission === "read:admin-messages" && groups.includes("demo-administrators"));
 ```
 
-In Spring replace the `setJwtGrantedAuthoritiesConverter` lambda. Native signature and standard claims validation still precede this converter. Use `org.springframework.security.core.GrantedAuthority`, `org.springframework.security.core.authority.SimpleGrantedAuthority` and `java.util.ArrayList`.
+In Spring replace the `setJwtGrantedAuthoritiesConverter` lambda. Native signature and standard claims validation still precede this converter. Import `java.util.ArrayList`, `org.springframework.security.core.GrantedAuthority`, and `org.springframework.security.core.authority.SimpleGrantedAuthority`.
 
 ```java
 jwtAuthentication.setJwtGrantedAuthoritiesConverter(jwt -> {
-  var granted = new ArrayList<GrantedAuthority>();
+  List<GrantedAuthority> granted = new ArrayList<>();
   if (!(jwt.getClaims().get("groups") instanceof Collection<?> groups)
       || !groups.stream().allMatch(String.class::isInstance)) return granted;
   if (groups.contains("demo-customers")) granted.add(new SimpleGrantedAuthority("read:customer"));
@@ -136,30 +136,31 @@ if (payload.RootElement.TryGetProperty("groups", out var groups) &&
 
 **What and why.** Keep native signature, issuer, audience, timestamp and supported-type checks. The issuer must guarantee that only this API's access tokens can satisfy the audience policy. An ID token with the SPA audience is rejected, even if signed by the same key and carrying the same permissions. A token that includes both the API and SPA audiences is rejected. Auth0 can include its UserInfo audience along with a custom API audience. Other co-audiences are safe only under the documented issuer guarantee for this deployment. Treat `typ`, `uid`, `azp`, or `scope` alone as insufficient proof. [RFC 8725 §§3.8–3.12](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.12)
 
-**Where and how.** Spring's [application.yml](../backends/spring-boot/src/main/resources/application.yml) binds the issuer, client and API values. [TrustedJwtDecoder.validators](../backends/spring-boot/src/main/java/example/oidc/configuration/TrustedJwtDecoder.java) composes `JwtIssuerValidator`, `JwtAudienceValidator`, and `JwtTimestampValidator` with required expiry, subject and exclusion of the SPA audience. Nimbus verifies signatures, restricts supported JWT types and pins RS256. The custom bean supplies a redirect-free discovery and JWKS transport. In [.NET Program.cs](../backends/aspnet-core/src/Program.cs), `Authority`, `Audience` and `TokenValidationParameters` enforce exact issuer and audience, signed tokens, required expiry, lifetime including applicable `nbf`, algorithm and supported type. [JwtPolicy.Events](../backends/aspnet-core/src/Configuration/JwtPolicy.cs) adds the subject and mixed-audience rules. Both use 30 seconds of lifetime tolerance. Neither requires `client_id` or `jti` for ordinary JWTs.
+**Where and how.** Spring's [application.yml](../backends/spring-boot/src/main/resources/application.yml) binds the native issuer, audience and algorithm properties. [JwtConfiguration.decoder](../backends/spring-boot/src/main/java/example/oidc/configuration/JwtConfiguration.java) reads those properties and binds the HTTPS discovery document to the issuer before passing its HTTPS JWKS URI to Nimbus. Spring Security 7.2's native issuer discovery checks the exact metadata issuer and requires a key URI. It can pass an HTTP key URI to its transport. The decoder builder's transport hook uses `RestOperations`. The reference keeps a small HTTPS metadata check using `RestClient`, then lets Nimbus fetch and cache keys, handle rotation, and validate signatures and supported types. Decoder initialization stays lazy so anonymous requests remain available if the issuer is unavailable. [Spring Security 7.2 discovery source](https://github.com/spring-projects/spring-security/blob/7.2.0/oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtDecoderProviderConfigurationUtils.java) · [Nimbus decoder source](https://github.com/spring-projects/spring-security/blob/7.2.0/oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java) The custom bean composes native issuer, audience and timestamp validators with expiry presence, a nonblank subject, and exclusion of the SPA audience. In [.NET Program.cs](../backends/aspnet-core/src/Program.cs), `Authority`, `Audience` and `TokenValidationParameters` enforce exact issuer and audience, signed tokens, required expiry, lifetime including applicable `nbf`, algorithm and supported type. [JwtPolicy.Events](../backends/aspnet-core/src/Configuration/JwtPolicy.cs) adds the subject and mixed-audience rules. Both use 30 seconds of lifetime tolerance and accept absent `typ`, `JWT`, `at+jwt`, and `application/at+jwt`. Neither requires `client_id` or `jti` for ordinary JWTs. The conservative SPA-audience exclusion remains because the reference has no live tenant evidence for a broader issuer contract. Auth0 documents that the ID-token audience is the application and the access-token audience includes the target API. A custom API access token can also list UserInfo. [Auth0 ID tokens](https://auth0.com/docs/secure/tokens/id-tokens) · [Auth0 access token validation](https://auth0.com/docs/secure/tokens/access-tokens/validate-access-tokens)
 
 The deployment settings in Spring's YAML and the central validators are intentionally separate. The YAML binds the values, and the guarded decoder supplies the native checks and transport.
 
 ```yaml
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER:https://identity.example.invalid/}
+          audiences: ${OIDC_AUDIENCE:https://api.example.invalid}
+          jws-algorithms: RS256
 demo:
-  issuer: ${OIDC_ISSUER:https://identity.example.invalid/}
   client-id: ${OIDC_CLIENT_ID:demo-spa}
-  audience: ${OIDC_AUDIENCE:https://api.example.invalid}
-  endpoint-origins: ${OIDC_ENDPOINT_ORIGINS:}
 ```
 
 ```java
-var lifetime = new JwtTimestampValidator(Duration.ofSeconds(30));
+JwtTimestampValidator lifetime = new JwtTimestampValidator(Duration.ofSeconds(30));
 lifetime.setAllowEmptyExpiryClaim(false);
-return new DelegatingOAuth2TokenValidator<>(
-    new JwtIssuerValidator(settings.issuer()),
-    new JwtAudienceValidator(settings.audience()),
-    lifetime,
-    jwt -> jwt.getSubject() != null
-            && !jwt.getSubject().isBlank() && jwt.getAudience() != null
-            && !jwt.getAudience().contains(settings.clientId())
-        ? OAuth2TokenValidatorResult.success()
-        : OAuth2TokenValidatorResult.failure(INVALID));
+decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+    new JwtIssuerValidator(issuer), new JwtAudienceValidator(jwt.getAudiences().getFirst()), lifetime,
+    new JwtClaimValidator<>("sub", value -> value instanceof String subject && !subject.isBlank()),
+    new JwtClaimValidator<List<String>>(
+        "aud", audiences -> audiences != null && !audiences.contains(clientId))));
 ```
 
 In .NET the equivalent lifetime and algorithm settings are part of the existing JWT Bearer options. Keep the exact issuer validator, type filter and trusted backchannel configured alongside them.
@@ -184,21 +185,21 @@ ClockSkew = TimeSpan.FromSeconds(30)
 
 ## 5. Adapt trusted endpoints, algorithms, and logout
 
-**Where.** Check `trustedEndpoint` in [Angular](../frontends/angular/src/app/core/auth/endpoint-policy.ts), [Vue](../frontends/vue/src/auth/endpoint-policy.ts), and [React](../frontends/react/src/auth/endpoint-policy.ts). On the server see `DemoSettings.trustsEndpoint` in [Spring](../backends/spring-boot/src/main/java/example/oidc/configuration/DemoSettings.java) and `TrustsEndpoint` in [.NET](../backends/aspnet-core/src/Configuration/DemoSettings.cs), used by [TrustedOidcBackchannel](../backends/aspnet-core/src/Configuration/TrustedOidcBackchannel.cs). [The build helper](../frontends/build-config.mjs) supplies the validated origins to the Nginx templates for [Angular](../frontends/angular/nginx.conf), [Vue](../frontends/vue/nginx.conf) and [React](../frontends/react/nginx.conf).
+**Where and when.** Check `trustedEndpoint` in [Angular](../frontends/angular/src/app/core/auth/endpoint-policy.ts), [Vue](../frontends/vue/src/auth/endpoint-policy.ts), and [React](../frontends/react/src/auth/endpoint-policy.ts) for the HTTPS requirement. On the server, [Spring’s JWT configuration](../backends/spring-boot/src/main/java/example/oidc/configuration/JwtConfiguration.java) checks the discovery issuer and the initial JWKS URL. [.NET JWT Bearer](../backends/aspnet-core/src/Program.cs) requires HTTPS metadata and HTTPS signing-key requests. Its [discovery check](../backends/aspnet-core/src/Configuration/DiscoveryIssuerCheck.cs) verifies the exact metadata issuer before the document can select keys.
 
-**When and how.** Leave `OIDC_ENDPOINT_ORIGINS` empty when all endpoints use the issuer origin. For documented split endpoints, list their exact HTTPS origins, separated by spaces. Keep the original discovery issuer and register the SPA origin for browser requests. This setting authorizes origins, while discovery selects the actual endpoint URLs.
+**How.** The configured issuer supplies trusted HTTPS endpoint URLs through discovery, including endpoints hosted elsewhere. For split origins, add the provider's browser connection destinations to `OIDC_ENDPOINT_ORIGINS`. The [build helper](../frontends/build-config.mjs) uses this setting only for Nginx and Vite development `connect-src`. The setting is neither shipped in SPA JavaScript nor passed to the backends.
 
 ```dotenv
 OIDC_ENDPOINT_ORIGINS="https://login.example.com https://keys.example.com"
 ```
 
-Rebuild the SPA and recreate the API. The same allowlist constrains browser discovery checks, Nginx `connect-src`, and server-side discovery and JWKS. Trust only provider-owned hosts you would allow the backend to contact. A valid certificate does not make a host part of your deployment. Restrict backend network egress independently in production, especially around private addresses and metadata services.
+Rebuild the SPA and recreate the API after a provider change. CSP constrains browser connections. It does not constrain top-level redirects or server egress. This model relies on the issuer and its authenticated discovery document. HTTPS redirects within native backend transports can reach other HTTPS origins. Keep token and UserInfo endpoints configured to answer directly, and approve only trusted origins in the browser CSP. Angular blocks redirects for its credential-bearing OIDC POSTs. Vue/React retain the SDK's Fetch behavior under CSP, and native JOSE refuses remote JWKS redirects. In production, deploy network egress restrictions, explicit endpoint configuration or per-hop redirect controls if the environment must defend against a compromised issuer or redirected public metadata requests.
 
-Both backends and Angular's OIDC HTTP interceptor block redirects because the installed transport hooks do not apply the application origin check to each hop. Vue and React reject discovered endpoints outside the approved origins and their JOSE JWKS fetch rejects redirects. Their SDK uses browser Fetch for discovery, token exchange and UserInfo. It sends no ambient cookies and can follow redirects within the browser's deployment CSP, which also allows the application's own origin for REST. Approve only origins inside that trust boundary, configure credential-bearing endpoints to respond directly, and keep production on HTTPS. The SPA checks the exact discovery issuer before initiating protocol requests. Native authorization and logout navigations still permit the provider to complete the hosted flow and return to the registered application URL.
+If the provider publishes a stable, deployment-controlled HTTPS key URL, Spring Boot also supports `spring.security.oauth2.resourceserver.jwt.jwk-set-uri` alongside `issuer-uri` and `audiences`. To make that source adaptation here, bind the key URI in [application.yml](../backends/spring-boot/src/main/resources/application.yml), read it via `jwt.getJwkSetUri()` in `JwtConfiguration.decoder`, and validate it with the existing HTTPS check before passing it to `NimbusJwtDecoder.withJwkSetUri`. Remove the discovery fetch and keep the decoder's issuer, audience, algorithm, lifetime and application validators. Nimbus still refreshes keys at the configured URI. Verify TLS and downgrade behavior with the test fixture, and update the configured URL if the provider changes it. [Spring Security resource server configuration](https://docs.spring.io/spring-security/reference/7.2/servlet/oauth2/resource-server/jwt.html#oauth2resourceserver-jwt-jwkseturi)
 
-**Verify.** Test an approved HTTPS split host and a valid tenant issuer, then remove the origin from the allowlist and confirm authentication fails. Also test a mismatched discovery issuer and a token endpoint that redirects to an unapproved destination. A token-supplied key URL must never determine where the API fetches keys.
+**Verify.** Test an HTTPS split host with a valid issuer, a discovery issuer mismatch, and a plaintext JWKS URL or redirect. Remove a split browser origin from the CSP and confirm connections to that host fail. Confirm a token-supplied key URL cannot determine where the API obtains keys.
 
-Change RS256 only for a documented, supported asymmetric signing algorithm. Edit `jwsAlgorithm` in Spring, `ValidAlgorithms` in .NET, the header check in [Angular's protocol extension](../frontends/angular/src/app/core/auth/oidc.ts), and the `jwtVerify` algorithms in [Vue](../frontends/vue/src/auth/oidc.ts) and [React](../frontends/react/src/auth/oidc.ts). Adjust the ID and access token lists independently when the provider uses different signing policies. Verify acceptance of the new approved signature and rejection of an unapproved algorithm, including unsigned JWTs.
+Change RS256 only for a documented, supported asymmetric signing algorithm. Edit `spring.security.oauth2.resourceserver.jwt.jws-algorithms` in Spring, `ValidAlgorithms` in .NET, the header check in [Angular's protocol extension](../frontends/angular/src/app/core/auth/oidc.ts), and the `jwtVerify` algorithms in [Vue](../frontends/vue/src/auth/oidc.ts) and [React](../frontends/react/src/auth/oidc.ts). Adjust the ID and access token lists independently when the provider uses different signing policies. Verify acceptance of the new approved signature and rejection of an unapproved algorithm, including unsigned JWTs.
 
 Standard logout uses Angular's [getEndSessionUrl/logoffLocal](../frontends/angular/src/app/core/auth/session.service.ts) and `signoutRedirect` after local `removeUser()` in Vue and React. If an endpoint is unavailable, local session removal can still succeed. Check the browser actually reaches the trusted endpoint and the next fresh authorization request behaves as expected. An upstream federated session may survive. The reference reads UserInfo from discovery. If a provider supplies the needed profile only in the ID token, use `autoUserInfo: false` in the Angular configuration and `loadUserInfo: false` in Vue and React. Keep new ID-token validation and verify the displayed subject and profile on a fresh session. Cognito needs the localized URL change below.
 
@@ -213,6 +214,8 @@ Use `docker compose up --build --force-recreate` at the root with the new `.env`
 | Customer only | 200 | 200 | 200 | 403 |
 | Administration only | 200 | 200 | 403 | 200 |
 | Both permissions | 200 | 200 | 200 | 200 |
+
+Both APIs authenticate a supplied bearer on public routes. An invalid bearer yields 401 in Spring Security. ASP.NET Core can still serve the route anonymously. See the [REST API reference](rest-api.md).
 
 Also test the corresponding direct routes and navigation links. Give the API an ID token, a mixed SPA/API audience, wrong issuer, wrong resource, missing/expired expiry, invalid signature, unsigned token and an unapproved algorithm in a controlled fixture. Expect 401 on protected endpoints. Confirm malformed and unknown grants cannot pass a permission policy. See [verification commands](testing.md).
 
@@ -255,11 +258,11 @@ The earlier integration used the public client ID as both audiences and checked 
 
 Use `OIDC_ISSUER=https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE` and `OIDC_AUDIENCE=https://api.example.com`. Request the required public API scopes by their full identifiers. Apply steps 2 and 5 for the documented hosted domain. `{"token_use":"access","client_id":"example-spa","aud":"https://api.example.com","cognito:groups":["demo-customers"]}` illustrates the distinction between client and resource. Keep `permissions` if the provider-side trigger emits it. Otherwise replace `groups` with `cognito:groups` in step 3, including the corresponding Java and C# claim lookup.
 
-In Spring append these predicates to the existing supplemental validator condition immediately before `? OAuth2TokenValidatorResult.success()`. In .NET append the rejection clauses to the existing `OnTokenValidated` early rejection condition. Keep native resource audience validation active in both.
+In Spring add these validators to `DelegatingOAuth2TokenValidator` in `JwtConfiguration.decoder`. In .NET append the rejection clauses to the existing `OnTokenValidated` early rejection condition. Keep native resource audience validation active in both.
 
 ```java
-&& "access".equals(jwt.getClaims().get("token_use"))
-&& settings.clientId().equals(jwt.getClaims().get("client_id"))
+new JwtClaimValidator<>("token_use", "access"::equals),
+new JwtClaimValidator<>("client_id", clientId::equals)
 ```
 
 ```csharp
@@ -267,10 +270,10 @@ In Spring append these predicates to the existing supplemental validator conditi
 || !token.TryGetPayloadValue<string>("client_id", out var client) || client != settings.ClientId
 ```
 
-Use a fixed hosted logout URL in place of the standard end-session lookup. In Angular set `destination = url.href` inside the existing `try` and keep its `finally` cleanup. In Vue/React replace the discovery/signout block after `await manager.removeUser()` with the same URL construction and `location.assign(url.href)`. Pass `this.config` in the Angular service.
+Use a fixed hosted logout URL in place of the standard end-session lookup. In Angular set `destination = url.href` inside the existing `try` and keep its `finally` cleanup. In Vue/React replace the discovery/signout block after `await manager.removeUser()` with the same URL construction and `location.assign(url.href)`. Use `this.config` for the client ID and logout URL in the Angular service.
 
 ```ts
-const url = trustedEndpoint("https://demo.auth.us-east-1.amazoncognito.com/logout", config);
+const url = trustedEndpoint("https://demo.auth.us-east-1.amazoncognito.com/logout");
 url.searchParams.set("client_id", config.clientId);
 url.searchParams.set("logout_uri", config.logoutUrl);
 ```
@@ -323,7 +326,7 @@ Keep the token validator when the issuer contract and supported header types mat
 |---|---|---|---|---|
 | Public client flow and endpoint policies | Tenant-specific v2 issuer, distinct API app ID as aud, scope `api://API-ID/demo.access` | Remove Auth0 request property | Rename flat `roles` when values match and require the approved delegated scope | Dedicated API registration issuing v2 delegated tokens |
 
-A delegated token may have `{"scp":"demo.access","roles":["read:customer"]}`. App role values are user entitlements in this configuration. Require the exact delegated scope in addition to native checks so app-only tokens fail. In Spring append `&& jwt.getClaims().get("scp") instanceof String scope && java.util.Arrays.asList(scope.split(" ")).contains("demo.access")` to the validator. In .NET append `|| !token.TryGetPayloadValue<string>("scp", out var scope) || !scope.Split(' ').Contains("demo.access", StringComparer.Ordinal)` to the rejection condition. Keep the tenant issuer and API app registration independent of the SPA and reject tokens for Microsoft Graph. If discovery legitimately has split origins, apply step 5. Test app-only JWT and ID-token rejection as well as missing scope. [Entra token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference) · [Delegated and application permissions](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/app-integration/application-delegated-permission-access-tokens-identity-platform)
+A delegated token may have `{"scp":"demo.access","roles":["read:customer"]}`. App role values are user entitlements in this configuration. Require the exact delegated scope in addition to native checks so app-only tokens fail. In Spring add `new JwtClaimValidator<>("scp", value -> value instanceof String scope && java.util.Arrays.asList(scope.split(" ")).contains("demo.access"))` to the decoder validators. In .NET append `|| !token.TryGetPayloadValue<string>("scp", out var scope) || !scope.Split(' ').Contains("demo.access", StringComparer.Ordinal)` to the rejection condition. Keep the tenant issuer and API app registration independent of the SPA and reject tokens for Microsoft Graph. If discovery legitimately has split origins, apply step 5. Test app-only JWT and ID-token rejection as well as missing scope. [Entra token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference) · [Delegated and application permissions](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/app-integration/application-delegated-permission-access-tokens-identity-platform)
 
 ### Okta
 
@@ -350,10 +353,11 @@ return (permission === "read:customer" && hasGrant("demo-customers"))
     || (permission === "read:admin-messages" && hasGrant("demo-administrators"));
 ```
 
+In the Spring authority converter from step 3, import `java.util.Map` and `java.util.function.Predicate`.
+
 ```java
-// Within the Spring authority converter from step 3.
-var project = jwt.getClaims().get("urn:zitadel:iam:org:project:123:roles");
-java.util.function.Predicate<String> hasGrant = role -> project instanceof Map<?, ?> roles
+Object project = jwt.getClaims().get("urn:zitadel:iam:org:project:123:roles");
+Predicate<String> hasGrant = role -> project instanceof Map<?, ?> roles
     && roles.get(role) instanceof Map<?, ?> organizations
     && organizations.get("456") instanceof String;
 if (hasGrant.test("demo-customers")) granted.add(new SimpleGrantedAuthority("read:customer"));

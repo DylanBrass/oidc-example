@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 const defaults = {
   APP_PUBLIC_URL: "http://localhost:3000",
   OIDC_ISSUER: "https://identity.example.invalid/",
-  OIDC_ENDPOINT_ORIGINS: "",
   OIDC_CLIENT_ID: "demo-spa",
   OIDC_AUDIENCE: "https://api.example.invalid",
   OIDC_SCOPES: "openid profile email",
@@ -50,8 +49,11 @@ export function readPublicConfig(input) {
           ["localhost", "127.0.0.1"].includes(app.hostname))),
     "APP_PUBLIC_URL",
   );
-  // Use only deployment-approved origins in discovery checks and the browser's CSP.
-  const extra = env.OIDC_ENDPOINT_ORIGINS.trim().split(/\s+/).filter(Boolean);
+  // Keep browser connection origins in build settings, independent of discovery metadata.
+  const extra = (input.OIDC_ENDPOINT_ORIGINS ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   for (const value of extra)
     check(
       httpsUrl(value, "OIDC_ENDPOINT_ORIGINS").origin === value,
@@ -59,12 +61,8 @@ export function readPublicConfig(input) {
     );
   const origins = [...new Set([issuer.origin, ...extra])];
   check(!origins.includes(app.origin), "OIDC_ENDPOINT_ORIGINS");
-  env.OIDC_ENDPOINT_ORIGINS = extra.join(" ");
   check(env.OIDC_CLIENT_ID.trim(), "OIDC_CLIENT_ID");
-  check(
-    env.OIDC_AUDIENCE.trim() && env.OIDC_AUDIENCE !== env.OIDC_CLIENT_ID,
-    "OIDC_AUDIENCE",
-  );
+  check(env.OIDC_AUDIENCE.trim(), "OIDC_AUDIENCE");
   check(env.OIDC_SCOPES.split(/\s+/).includes("openid"), "OIDC_SCOPES");
   return { env, origins };
 }

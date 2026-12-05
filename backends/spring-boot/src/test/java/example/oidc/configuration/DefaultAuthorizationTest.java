@@ -6,6 +6,7 @@ import example.oidc.DemoApplication;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,9 +22,9 @@ class DefaultAuthorizationTest {
 
   @Test
   void newRoutesRequireAuthenticationByDefault() throws Exception {
-    try (var client = HttpClient.newHttpClient()) {
-      var endpoint = URI.create("http://localhost:" + port + "/api/new");
-      var denied =
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      URI endpoint = URI.create("http://localhost:" + port + "/api/new");
+      HttpResponse<Void> denied =
           client.send(HttpRequest.newBuilder(endpoint).GET().build(), BodyHandlers.discarding());
       assertThat(denied.statusCode()).isEqualTo(401);
       assertThat(denied.headers().firstValue("WWW-Authenticate")).contains("Bearer");

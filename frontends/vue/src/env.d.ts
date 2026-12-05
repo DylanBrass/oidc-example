@@ -5,6 +5,5 @@ interface ImportMetaEnv {
   readonly VITE_OIDC_AUDIENCE: string;
   readonly VITE_OIDC_CLIENT_ID: string;
   readonly VITE_OIDC_ISSUER: string;
-  readonly VITE_OIDC_ENDPOINT_ORIGINS: string;
   readonly VITE_OIDC_SCOPES: string;
 }

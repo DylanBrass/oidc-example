@@ -78,7 +78,7 @@ export const handler = async (event) => {
 };
 ```
 
-3. Request the dedicated resource URI through `resource`, plus the intended scopes. Add the hosted HTTPS origin to `OIDC_ENDPOINT_ORIGINS` and configure hosted logout as in the [Cognito code recipe](adapting-identity-providers.md#amazon-cognito).
+3. Request the dedicated resource URI through `resource`, plus the intended scopes. Add the hosted HTTPS origin to the browser CSP via `OIDC_ENDPOINT_ORIGINS` and configure hosted logout as in the [Cognito code recipe](adapting-identity-providers.md#amazon-cognito).
 4. Expect `{"token_use":"access","aud":"https://api.example.com","permissions":["read:customer"]}` for Customer. Verify the client ID and resource binding separately. Test failure when the resource indicator is absent or the token purpose is ID. If the feature is unavailable, use the documented `cognito:groups` array with the explicit mapping and supported token-purpose validation in the code recipe.
 
 ## Microsoft Entra ID

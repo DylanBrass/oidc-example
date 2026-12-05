@@ -110,7 +110,7 @@ In [SecurityConfig.java](../backends/spring-boot/src/main/java/example/oidc/conf
 ```java
 // Before: permissions.setAuthoritiesClaimName("permissions");
 //         permissions.setAuthorityPrefix("");
-var roles = new JwtGrantedAuthoritiesConverter();
+JwtGrantedAuthoritiesConverter roles = new JwtGrantedAuthoritiesConverter();
 roles.setAuthoritiesClaimName("roles");
 roles.setAuthorityPrefix("ROLE_");
 jwtAuthentication.setJwtGrantedAuthoritiesConverter(jwt ->
@@ -123,7 +123,7 @@ jwtAuthentication.setJwtGrantedAuthoritiesConverter(jwt ->
 .requestMatchers("/api/messages/admin").hasRole("Administrator")
 ```
 
-Use `java.util.List` if not already imported. `hasRole("Customer")` expects authority `ROLE_Customer`. Set the prefix in the converter only and use unprefixed provider values. Remove the permission constants class if no longer referenced. Keep [TrustedJwtDecoder](../backends/spring-boot/src/main/java/example/oidc/configuration/TrustedJwtDecoder.java) and its native-backed validators.
+Use `java.util.List` if not already imported. `hasRole("Customer")` expects authority `ROLE_Customer`. Set the prefix in the converter only and use unprefixed provider values. Remove the permission constants class if no longer referenced. Keep [JwtConfiguration](../backends/spring-boot/src/main/java/example/oidc/configuration/JwtConfiguration.java) and its native-backed validators.
 
 ### ASP.NET Core
 

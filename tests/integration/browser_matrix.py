@@ -46,9 +46,10 @@ class BrowserIdentityFixture(IdentityFixture):
         if url.path.endswith(".well-known/openid-configuration"):
             provider = self.server.provider
             endpoint = self.server.endpoint_origin
-            auth = "https://untrusted.example.invalid" if self.server.untrusted else endpoint
+            auth = endpoint.replace("https:", "http:", 1) if self.server.insecure_authorization else endpoint
             return self.send_json(200, {
-                "issuer": self.server.issuer_origin + provider.issuer_path,
+                "issuer": (self.server.issuer_origin + provider.issuer_path
+                           if not self.server.mismatched_issuer else endpoint + "/wrong-issuer"),
                 "jwks_uri": endpoint + "/jwks",
                 "token_endpoint": endpoint + "/token",
                 "authorization_endpoint": auth + "/authorize",
@@ -219,24 +220,25 @@ def run():
             server.issuer_origin = issuer
             server.endpoint_origin = endpoint
             server.spa_origin = origin
-            server.untrusted = False
+            server.insecure_authorization = False
+            server.mismatched_issuer = False
             server.codes = codes
             server.unapproved_origin = f"https://localhost:{unapproved.server_port}"
         for app in apps:
             build_frontend(app, fixture)
         for framework in ("Spring Boot", "ASP.NET Core"):
-            with backend(framework, AUTH0, fixture, certificate, trust,
-                         OIDC_ENDPOINT_ORIGINS=endpoint) as (backend_port, _):
+            with backend(framework, AUTH0, fixture, certificate, trust) as (backend_port, _):
                 for app in apps:
                     with nginx(app, backend_port, fixture):
                         arguments = ["node", str(script), origin, pin, f"{issuer},{endpoint}"]
                         subprocess.run(arguments + (["--negative"] if framework == "Spring Boot" else []), check=True)
                         if framework == "Spring Boot":
-                            fixture.untrusted = True
-                            try:
-                                subprocess.run(arguments + ["--untrusted"], check=True)
-                            finally:
-                                fixture.untrusted = False
+                            for attribute in ("insecure_authorization", "mismatched_issuer"):
+                                setattr(fixture, attribute, True)
+                                try:
+                                    subprocess.run(arguments + ["--invalid-discovery"], check=True)
+                                finally:
+                                    setattr(fixture, attribute, False)
                         assert not unapproved.received_redirect, "Token request reached the unapproved origin"
                         print(f"PASS {app} / {framework}", flush=True)
 

@@ -14,12 +14,12 @@ docker compose up --build
 | `BACKEND` | `spring-boot` (default) or `aspnet-core`. |
 | `APP_PUBLIC_URL` | Exact SPA origin. Defaults to `http://localhost:3000`. Use HTTPS outside loopback development. |
 | `OIDC_ISSUER` | Exact trusted HTTPS discovery issuer. Keep the issuer's trailing slash if present. |
-| `OIDC_ENDPOINT_ORIGINS` | Optional space-separated exact HTTPS origins for provider endpoints hosted away from the issuer. Shared by the SPA build, Nginx CSP and backend egress checks. |
+| `OIDC_ENDPOINT_ORIGINS` | Optional space-separated exact HTTPS origins for provider endpoints hosted away from the issuer. Used by the build to generate browser CSP. |
 | `OIDC_CLIENT_ID` | Public SPA client identifier. |
 | `OIDC_AUDIENCE` | Dedicated API resource audience, distinct from the OIDC client identifier. |
 | `OIDC_SCOPES` | Space-separated scopes including `openid`. Default is `openid profile email`. |
 
-Invalid component selections fail image resolution or Dockerfile/context loading. The Compose file passes public frontend values at build time. Issuer, client, audience and optional endpoint origins go to backend containers at runtime. The backend shares an internal network with Nginx and has no published port. Nginx serves the SPA on container port 8080, published at `127.0.0.1:3000`. It handles SPA fallback and forwards `/api/` separately. When switching providers, sign out, update `.env` and run `docker compose up --build --force-recreate`.
+Invalid component selections fail image resolution or Dockerfile/context loading. The Compose file passes public frontend values at build time. Issuer, client and audience go to backend containers at runtime. The additional origins configure CSP only. The backend shares an internal network with Nginx and has no published port. Nginx serves the SPA on container port 8080, published at `127.0.0.1:3000`. It handles SPA fallback and forwards `/api/` separately. When switching providers, sign out, update `.env` and run `docker compose up --build --force-recreate`.
 
 ## Native development
 

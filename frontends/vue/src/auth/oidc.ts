@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import {
   UserManager,
   type User,
@@ -49,7 +49,7 @@ async function trustedMetadata(manager: UserManager, config: PublicConfig) {
     metadata.userinfo_endpoint,
     metadata.end_session_endpoint,
   ]) {
-    if (endpoint !== undefined) trustedEndpoint(endpoint, config);
+    if (endpoint !== undefined) trustedEndpoint(endpoint);
   }
   return metadata;
 }
@@ -60,10 +60,7 @@ function idTokenVerifier(manager: UserManager, config: PublicConfig) {
     const metadata = await trustedMetadata(manager, config);
     if (!user.id_token || !metadata.jwks_uri)
       throw new Error("Missing ID token or signing keys.");
-    keys ??= createRemoteJWKSet(new URL(metadata.jwks_uri), {
-      [customFetch]: (url, options) =>
-        fetch(url, { ...options, redirect: "error" }),
-    });
+    keys ??= createRemoteJWKSet(new URL(metadata.jwks_uri));
     const { payload } = await jwtVerify(user.id_token, keys, {
       issuer: config.issuer,
       audience: config.clientId,

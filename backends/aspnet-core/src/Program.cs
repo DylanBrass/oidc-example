@@ -11,9 +11,8 @@ var builder = WebApplication.CreateBuilder(args);
 var settings = new DemoSettings(
     builder.Configuration["OIDC_ISSUER"] ?? builder.Configuration["Oidc:Issuer"]!,
     builder.Configuration["OIDC_CLIENT_ID"] ?? builder.Configuration["Oidc:ClientId"]!,
-    builder.Configuration["OIDC_AUDIENCE"] ?? builder.Configuration["Oidc:Audience"]!,
-    (builder.Configuration["OIDC_ENDPOINT_ORIGINS"] ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-if (!settings.IsValid()) throw new InvalidOperationException("Invalid OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE or OIDC_ENDPOINT_ORIGINS");
+    builder.Configuration["OIDC_AUDIENCE"] ?? builder.Configuration["Oidc:Audience"]!);
+if (!settings.IsValid()) throw new InvalidOperationException("Invalid OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE");
 builder.Services.AddSingleton(settings);
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -23,7 +22,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.Audience = settings.Audience;
         options.MapInboundClaims = false;
         options.IncludeErrorDetails = false;
-        options.BackchannelHttpHandler = new TrustedOidcBackchannel(settings);
+        var metadataAddress = new Uri(settings.Issuer.TrimEnd('/') + "/.well-known/openid-configuration");
+        options.MetadataAddress = metadataAddress.AbsoluteUri;
+        options.BackchannelHttpHandler = new DiscoveryIssuerCheck(settings.Issuer, metadataAddress);
         options.BackchannelTimeout = TimeSpan.FromSeconds(8);
         options.TokenValidationParameters = new TokenValidationParameters
         {

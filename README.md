@@ -1,6 +1,6 @@
 # OAuth 2.0 and OpenID Connect reference
 
-Three TypeScript SPAs and two REST APIs demonstrate hosted sign-in, Authorization Code with S256 PKCE, and permission-based authorization. The reference targets an Auth0 custom API and uses one signed JWT access-token contract. Deployments with separate identity endpoint hosts can approve exact HTTPS origins in `OIDC_ENDPOINT_ORIGINS`. Local fixtures exercise that contract. Consult the provider guides before deploying to a live tenant.
+Three TypeScript SPAs and two REST APIs demonstrate hosted sign-in, Authorization Code with S256 PKCE, and permission-based authorization. The reference targets an Auth0 custom API and uses one signed JWT access-token contract. Deployments with separate identity endpoint hosts can add exact HTTPS browser connection origins with `OIDC_ENDPOINT_ORIGINS`. Local fixtures exercise that contract. Consult the provider guides before deploying to a live tenant.
 
 ```sh
 cp .env.example .env

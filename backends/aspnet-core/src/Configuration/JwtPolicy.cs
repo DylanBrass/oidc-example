@@ -1,7 +1,5 @@
-using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using OidcDemo.PresentationLayer;
@@ -12,20 +10,11 @@ internal static class JwtPolicy
 {
     public static JwtBearerEvents Events(DemoSettings settings) => new()
     {
-        OnMessageReceived = context =>
-        {
-            var metadata = context.HttpContext.GetEndpoint()?.Metadata;
-            if (metadata?.GetMetadata<IAuthorizeData>() is null || metadata.GetMetadata<IAllowAnonymous>() is not null)
-                context.NoResult();
-            return Task.CompletedTask;
-        },
         OnTokenValidated = context =>
         {
-            if (context.SecurityToken is not JsonWebToken token || string.IsNullOrWhiteSpace(token.Subject) ||
-                token.Audiences.Contains(settings.ClientId, StringComparer.Ordinal))
+            if (context.SecurityToken is not JsonWebToken token ||
+                string.IsNullOrWhiteSpace(token.Subject))
             {
-                // Reject mixed SPA/API audiences. The issuer must reserve the API audience for access tokens.
-                // For provider-specific token-purpose guarantees, see docs/adapting-identity-providers.md.
                 context.Fail("Expected a user access token for this API.");
                 return Task.CompletedTask;
             }
@@ -33,6 +22,17 @@ internal static class JwtPolicy
             // JWT Bearer projects string arrays and scalars to claims. Check shape before native policy evaluation.
             // To adapt the claim name, update this check and Program.cs. See docs/adapting-identity-providers.md.
             using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.EncodedPayload));
+            var claims = payload.RootElement;
+
+            if (ReadString(claims, "azp") != settings.ClientId ||
+                string.IsNullOrWhiteSpace(ReadString(claims, "uid")) ||
+                !(ReadString(claims, "scope") ?? "")
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Contains("oidc_demo", StringComparer.Ordinal))
+            {
+                context.Fail("Expected an Authentik access token.");
+                return Task.CompletedTask;
+            }
             var properties = payload.RootElement.EnumerateObject()
                 .Where(property => property.NameEquals("permissions")).ToArray();
             var valid = properties.Length == 1 && properties[0].Value.ValueKind == JsonValueKind.Array &&
@@ -52,4 +52,13 @@ internal static class JwtPolicy
         },
         OnForbidden = context => ApiProblems.WriteAsync(context.HttpContext, 403)
     };
+
+    private static string? ReadString(
+        JsonElement claims, string name)
+    {
+        return claims.TryGetProperty(name, out var value) &&
+               value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+    }
 }

@@ -67,16 +67,25 @@ class IdentityFixture(BaseHTTPRequestHandler):
             self.server.token_key_url_requested = True
             return self.send_json(200, JWKS)
         if self.path == "/jwks":
+            self.server.jwks_requested = True
             if getattr(self.server, "redirect_jwks", False):
                 self.send_response(302)
-                self.send_header("Location", self.origin + "/good-jwks")
+                self.send_header("Location", self.server.redirect_jwks)
                 self.end_headers()
                 return
             return self.send_json(200, JWKS)
         if self.path == "/good-jwks":
+            self.server.redirect_received = True
             return self.send_json(200, JWKS)
         for provider in PROVIDERS:
-            if self.path == provider.issuer_path.rstrip("/") + "/.well-known/openid-configuration":
+            discovery = provider.issuer_path.rstrip("/") + "/.well-known/openid-configuration"
+            if self.path in (discovery, "/redirected-discovery"):
+                redirect = getattr(self.server, "redirect_discovery", None)
+                if self.path == discovery and redirect:
+                    self.send_response(302)
+                    self.send_header("Location", redirect)
+                    self.end_headers()
+                    return
                 if getattr(self.server, "bad_discovery", False):
                     return self.send_json(200, [])
                 return self.send_json(200, {
@@ -131,9 +140,10 @@ def identity(handler=IdentityFixture):
 
 
 @contextlib.contextmanager
-def companion(fixture, handler):
+def companion(fixture, handler, *, https=True):
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
-        server.socket = fixture.socket.context.wrap_socket(server.socket, server_side=True)
+        if https:
+            server.socket = fixture.socket.context.wrap_socket(server.socket, server_side=True)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -251,20 +261,23 @@ class RestMatrix(unittest.TestCase):
             for framework in ("Spring Boot", "ASP.NET Core"):
                 for provider in PROVIDERS:
                     with self.subTest(framework=framework, provider=provider.name):
+                        fixture.jwks_requested = False
                         with backend(framework, provider, fixture, certificate, trust) as (port, origin):
+                            self.assert_response(call(port, "messages/public"), 200)
+                            self.assertFalse(fixture.jwks_requested)
+                            self.assert_response(call(port, "messages/public", token(origin, provider)), 200)
+                            self.assertTrue(fixture.jwks_requested)
                             self.exercise(port, origin, framework, provider)
                             print(f"PASS {framework} / {provider.name}", flush=True)
 
     def test_discovery_origin_and_issuer(self):
-        with identity() as (fixture, certificate, trust), companion(fixture, IdentityFixture) as keys:
+        with identity() as (fixture, certificate, trust), companion(fixture, IdentityFixture) as keys, \
+                companion(fixture, IdentityFixture, https=False) as insecure:
             issuer = f"https://localhost:{fixture.server_port}"
             key_origin = f"https://localhost:{keys.server_port}"
             fixture.jwks_origin = key_origin
             for framework in ("Spring Boot", "ASP.NET Core"):
                 with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
-                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
-                with backend(framework, AUTH0, fixture, certificate, trust,
-                             OIDC_ENDPOINT_ORIGINS=key_origin) as (port, origin):
                     self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 200)
                     self.assert_response(call(port, "messages/protected",
                                               token(origin, AUTH0, key_url=key_origin + "/malicious")), 200)
@@ -272,10 +285,10 @@ class RestMatrix(unittest.TestCase):
                                               token(origin, AUTH0, signer=OTHER_KEY,
                                                     key_url=key_origin + "/malicious")), 401)
                 self.assertFalse(getattr(keys, "token_key_url_requested", False))
-                fixture.jwks_origin = "http://localhost:" + str(keys.server_port)
-                with backend(framework, AUTH0, fixture, certificate, trust,
-                             OIDC_ENDPOINT_ORIGINS=key_origin) as (port, origin):
+                fixture.jwks_origin = f"http://localhost:{insecure.server_port}"
+                with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
                     self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
+                self.assertFalse(getattr(insecure, "jwks_requested", False))
                 fixture.jwks_origin = issuer
                 fixture.discovery_issuer = issuer + "/other/"
                 try:
@@ -285,10 +298,36 @@ class RestMatrix(unittest.TestCase):
                     del fixture.discovery_issuer
                     fixture.jwks_origin = key_origin
 
-    def test_discovery_backchannels_reject_redirects(self):
-        with identity() as (fixture, certificate, trust):
-            fixture.redirect_jwks = True
+    def test_jwks_redirects_require_https(self):
+        with identity() as (fixture, certificate, trust), \
+                companion(fixture, IdentityFixture, https=False) as insecure:
             for framework in ("Spring Boot", "ASP.NET Core"):
+                fixture.redirect_jwks = f"https://localhost:{fixture.server_port}/good-jwks"
+                with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 200)
+                fixture.redirect_jwks = f"http://localhost:{insecure.server_port}/good-jwks"
+                with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
+                self.assertFalse(getattr(insecure, "redirect_received", False))
+
+    def test_discovery_redirect_cannot_downgrade_to_http(self):
+        with identity() as (fixture, certificate, trust), \
+                companion(fixture, IdentityFixture, https=False) as insecure:
+            fixture.redirect_discovery = f"http://localhost:{insecure.server_port}/good-jwks"
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
+                self.assertFalse(getattr(insecure, "redirect_received", False))
+
+    def test_redirected_discovery_must_bind_the_issuer(self):
+        with identity() as (fixture, certificate, trust):
+            issuer = f"https://localhost:{fixture.server_port}"
+            fixture.redirect_discovery = issuer + "/redirected-discovery"
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                fixture.discovery_issuer = issuer + "/"
+                with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
+                    self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 200)
+                fixture.discovery_issuer = issuer + "/wrong"
                 with backend(framework, AUTH0, fixture, certificate, trust) as (port, origin):
                     self.assert_response(call(port, "messages/protected", token(origin, AUTH0)), 401)
 
@@ -312,7 +351,7 @@ class RestMatrix(unittest.TestCase):
                     ("OIDC_ISSUER", "http://issuer.example/"),
                     ("OIDC_AUDIENCE", SPA),
                     ("OIDC_CLIENT_ID", ""),
-                    ("OIDC_ENDPOINT_ORIGINS", "http://keys.example.test"),
+                    ("OIDC_AUDIENCE", ""),
                 ):
                     with self.subTest(framework=framework, key=key, value=value):
                         with backend(framework, AUTH0, fixture, certificate, trust, invalid="OIDC_", **{key: value}):
@@ -323,8 +362,13 @@ class RestMatrix(unittest.TestCase):
         self.assert_response(get("info"), 200, {"framework": framework, "provider": origin + provider.issuer_path})
         self.assert_response(get("health"), 200, {"status": "up"})
         self.assert_response(get("messages/public"), 200, {"text": "This is a public message."})
-        self.assert_response(get("messages/public", "unused-bearer"), 200)
         ordinary = token(origin, provider)
+        invalid_public_status = 401 if framework == "Spring Boot" else 200
+        for path in ("health", "info", "messages/public"):
+            self.assert_response(get(path, ordinary), 200)
+            self.assert_response(get(path, "invalid-bearer"), invalid_public_status)
+            for bearer, status in ((None, 200), (ordinary, 200), ("invalid-bearer", invalid_public_status)):
+                self.assertEqual(call(port, path, bearer, verb="HEAD")[0], status)
         self.assert_response(get("missing"), 401 if framework == "Spring Boot" else 404)
         self.assert_response(get("missing", ordinary), 404)
         self.assert_response(call(port, "messages/public", accept="text/plain"), 406)

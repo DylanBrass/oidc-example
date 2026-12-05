@@ -98,13 +98,13 @@ export async function discover(
     metadata.jwksUri,
   ]) {
     if (!endpoint) throw new Error("Missing identity provider endpoint.");
-    trustedEndpoint(endpoint, config);
+    trustedEndpoint(endpoint);
   }
   for (const endpoint of [
     metadata.userInfoEndpoint,
     metadata.endSessionEndpoint,
   ]) {
-    if (endpoint) trustedEndpoint(endpoint, config);
+    if (endpoint) trustedEndpoint(endpoint);
   }
   return metadata;
 }
@@ -114,12 +114,17 @@ export const oidcProtocolInterceptor: HttpInterceptorFn = (request, next) => {
   const url = new URL(request.url, config.publicUrl);
   if (url.origin === config.publicUrl) return next(request);
   try {
-    trustedEndpoint(request.url, config);
+    trustedEndpoint(request.url);
   } catch (error) {
     return throwError(() => error);
   }
   return next(
-    request.clone({ redirect: "error", credentials: "omit", timeout: 10000 }),
+    request.clone({
+      // A 307/308 can resend the code or verifier. SDK 22 exposes no token-request redirect option.
+      ...(request.method === "POST" ? { redirect: "error" } : {}),
+      credentials: "omit",
+      timeout: 10000,
+    }),
   ).pipe(
     // SDK 22 retries status-zero exchange failures without a limit, including blocked redirects.
     catchError((error: unknown) =>

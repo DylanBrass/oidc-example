@@ -217,7 +217,7 @@ async function verifySessionRestoration(browser) {
 }
 
 try {
-  if (suite === "--untrusted") {
+  if (suite === "--invalid-discovery") {
     const page = await browser.newPage();
     await page.goto(origin + "/customer");
     await page

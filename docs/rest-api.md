@@ -13,6 +13,8 @@ The SPA calls the API on its own origin. Mapped endpoints require authentication
 
 Use the route spellings shown in the table. Framework routing can handle capitalization and trailing slashes differently. Each GET route also supports HEAD with the same authorization requirements and status, without a response body. ASP.NET Core reports its own framework name. The `provider` field contains the trusted issuer URI. Health indicates that the HTTP process can serve requests. The API retrieves signing keys from the configured identity provider when needed.
 
+Public GET and HEAD requests return 200 without a bearer or with a valid bearer. Both backends attempt to authenticate a supplied bearer. For an invalid bearer, Spring Security responds with 401 and ASP.NET Core still permits the public request as anonymous. On protected endpoints, missing or invalid credentials produce 401 and an authenticated identity without the required permission receives 403.
+
 Errors use `application/problem+json` and the fields `type`, `title`, and `status`. Authentication failures also include `WWW-Authenticate: Bearer`.
 
 ```json

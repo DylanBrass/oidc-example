@@ -34,7 +34,18 @@ export function profile(user: User) {
   const granted = claimStrings(access.permissions);
   const selected = (claims: Record<string, unknown>) =>
     Object.fromEntries(
-      ["iss", "sub", "aud", "exp", "iat", "scope"].flatMap<
+        [
+          "iss",
+          "sub",
+          "aud",
+          "exp",
+          "iat",
+          "nonce",
+          "azp",
+          "uid",
+          "scope",
+          "permissions"
+        ].flatMap<
         [string, string | number | string[]]
       >((key) => {
         const value = claims[key];

@@ -29,7 +29,7 @@ public class ApiProblems {
   @ExceptionHandler(Exception.class)
   ResponseEntity<Problem> handle(Exception exception) {
     int status;
-    var headers = new HttpHeaders();
+    HttpHeaders headers = new HttpHeaders();
     if (exception instanceof ErrorResponse error) {
       status = error.getStatusCode().value();
       headers.addAll(error.getHeaders());

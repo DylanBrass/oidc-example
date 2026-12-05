@@ -1,16 +1,16 @@
 package example.oidc.presentationlayer;
 
-import example.oidc.configuration.DemoSettings;
 import java.util.Map;
+import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class InfoController {
-  private final DemoSettings settings;
+  private final OAuth2ResourceServerProperties settings;
 
-  public InfoController(DemoSettings settings) {
+  public InfoController(OAuth2ResourceServerProperties settings) {
     this.settings = settings;
   }
 
@@ -18,7 +18,7 @@ public class InfoController {
       value = "/api/info",
       method = {RequestMethod.GET, RequestMethod.HEAD})
   Info info() {
-    return new Info("Spring Boot", settings.issuer());
+    return new Info("Spring Boot", settings.getJwt().getIssuerUri());
   }
 
   @RequestMapping(

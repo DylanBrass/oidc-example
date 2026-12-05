@@ -1,17 +1,7 @@
-import type { PublicConfig } from "../config";
-
-// Align trusted endpoints and Nginx CSP for split origins. See docs/adapting-identity-providers.md.
-export function trustedEndpoint(value: string, config: PublicConfig): URL {
+// The configured HTTPS issuer supplies endpoint URLs through its bound discovery document.
+export function trustedEndpoint(value: string): URL {
   const url = new URL(value);
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.hash ||
-    (url.origin !== new URL(config.issuer).origin &&
-      !config.endpointOrigins?.includes(url.origin))
-  ) {
-    throw new Error("Untrusted identity provider endpoint.");
-  }
+  if (url.protocol !== "https:" || url.username || url.password || url.hash)
+    throw new Error("Invalid HTTPS identity provider endpoint.");
   return url;
 }

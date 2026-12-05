@@ -70,7 +70,7 @@ export class SessionService {
     await discover(this.oidc, this.config);
     const authorization = await firstValueFrom(this.oidc.getAuthorizeUrl());
     if (!authorization) throw new Error("Missing authorization endpoint.");
-    trustedEndpoint(authorization, this.config);
+    trustedEndpoint(authorization);
     sessionStorage.setItem(this.returnKey, returnPath(path));
     location.assign(authorization);
   }
@@ -81,7 +81,7 @@ export class SessionService {
       // Standard logout. See docs/adapting-identity-providers.md for provider-specific logout.
       if ((await discover(this.oidc, this.config)).endSessionEndpoint) {
         destination = await firstValueFrom(this.oidc.getEndSessionUrl());
-        if (destination) trustedEndpoint(destination, this.config);
+        if (destination) trustedEndpoint(destination);
       }
     } finally {
       this.clear();
