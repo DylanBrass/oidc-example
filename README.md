@@ -1,10 +1,10 @@
 # OAuth 2.0 and OpenID Connect reference
 
-Three TypeScript SPAs and two REST APIs demonstrate hosted sign-in, Authorization Code with S256 PKCE, and permission-based authorization. The shipped policy targets a dedicated API audience, as used by an Auth0 custom API. A dedicated Authentik deployment can use the documented one-method backend adaptation. Deployments with separate identity endpoint hosts can add exact HTTPS browser connection origins with `OIDC_ENDPOINT_ORIGINS`. Local signed fixtures exercise both contracts. Start with the [Auth0 and Authentik connection guide](docs/testing-auth0-and-authentik.md) to set up the provider, choose the backend policy and verify sign-in and API access.
+Three TypeScript SPAs and two REST APIs demonstrate hosted sign-in, Authorization Code with S256 PKCE, and permission-based authorization. Both backends require `OIDC_ACCESS_TOKEN_CHECK` to describe the trusted issuer’s access-token contract. Auth0 with a dedicated API and a verified dedicated Authentik setup use the same builds with different settings. Deployments with separate identity endpoint hosts can add exact HTTPS browser connection origins with `OIDC_ENDPOINT_ORIGINS`. Local signed fixtures exercise both contracts. Start with the [Auth0 and Authentik connection guide](docs/testing-auth0-and-authentik.md) to set up the provider, choose the backend policy and verify sign-in and API access.
 
 ```sh
 cp .env.example .env
-# Set provider values in .env and apply the Authentik method only if using that setup.
+# Set provider values and OIDC_ACCESS_TOKEN_CHECK in .env.
 docker compose up --build
 ```
 

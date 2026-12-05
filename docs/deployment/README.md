@@ -1,6 +1,6 @@
 # Deployment and configuration
 
-Use Docker Engine with BuildKit and Docker Compose. Copy the root [environment template](../../.env.example), fill the public client settings from [provider setup](../configuring-provider-permissions.md#auth0), and start the selected pair.
+Use Docker Engine with BuildKit and Docker Compose. Copy the root [environment template](../../.env.example), fill the provider settings and required access-token check from the [connection guide](../testing-auth0-and-authentik.md), and start the selected pair.
 
 ```sh
 cp .env.example .env
@@ -16,10 +16,11 @@ docker compose up --build
 | `OIDC_ISSUER` | Exact trusted HTTPS discovery issuer. Keep the issuer's trailing slash if present. |
 | `OIDC_ENDPOINT_ORIGINS` | Optional space-separated exact HTTPS origins for provider endpoints hosted away from the issuer. Used by the build to generate browser CSP. |
 | `OIDC_CLIENT_ID` | Public SPA client identifier. |
-| `OIDC_AUDIENCE` | Expected JWT audience. The shipped policy requires a dedicated API audience distinct from the SPA client ID. Equal values are valid configuration for a verified [one-method adaptation](../testing-auth0-and-authentik.md). |
+| `OIDC_AUDIENCE` | Expected API audience. Equal client and audience values are allowed when supported by a verified issuer contract. |
+| `OIDC_ACCESS_TOKEN_CHECK` | Required backend-only positive rules for the issuer’s access-token contract. Missing, blank, or malformed rules prevent startup. [Grammar and limits](../adapting-identity-providers.md#4-keep-mutually-exclusive-api-token-validation) |
 | `OIDC_SCOPES` | Space-separated scopes including `openid`. Default is `openid profile email`. |
 
-Invalid component selections fail image resolution or Dockerfile/context loading. The Compose file passes public frontend values at build time. Issuer, client and audience go to backend containers at runtime. The additional origins configure CSP only. The backend shares an internal network with Nginx and has no published port. Compose publishes Nginx port 8080 as host port 3000 on all interfaces. Nginx handles SPA fallback and forwards `/api/` separately. When switching providers, sign out, update `.env` and run `docker compose up --build --force-recreate`.
+Invalid component selections fail image resolution or Dockerfile/context loading. The Compose file passes public frontend values at build time. Issuer, client and audience go to backend containers at runtime, along with the backend-only check. The additional origins configure CSP only. The backend shares an internal network with Nginx and has no published port. Compose publishes Nginx port 8080 as host port 3000 on all interfaces. Nginx handles SPA fallback and forwards `/api/` separately. When switching providers, sign out, update `.env` and run `docker compose up --build --force-recreate`. If only the backend purpose check changes, run `docker compose up -d --force-recreate backend`.
 
 ## Native development
 

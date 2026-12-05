@@ -10,5 +10,5 @@ Environment --> Compose : deployment settings
 Compose --> Build : allowlisted public build arguments
 Build --> Static : build outputs
 Static --> Nginx : copied into image
-Compose --> Api : backend runtime environment
+Compose --> Api : runtime issuer, audience and token-purpose rules
 @enduml

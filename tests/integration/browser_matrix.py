@@ -8,14 +8,13 @@ import http.client
 import os
 import secrets
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from rest_matrix import AUTH0, AUTHENTIK, OTHER_KEY, ROOT, SIGNING_KEYS, SPA, IdentityFixture, available_port, backend, companion, identity, token
+from rest_matrix import PROVIDERS, OTHER_KEY, ROOT, SIGNING_KEYS, SPA, IdentityFixture, available_port, backend, companion, identity, token
 
 
 class BrowserIdentityFixture(IdentityFixture):
@@ -203,7 +202,7 @@ def nginx(app, backend_port, fixture):
                     proxy.wait(timeout=10)
 
 
-def run(provider=AUTH0):
+def run(provider):
     with identity(BrowserIdentityFixture) as (fixture, certificate, trust), \
             companion(fixture, BrowserIdentityFixture) as split, \
             companion(fixture, BrowserIdentityFixture) as unapproved:
@@ -241,8 +240,9 @@ def run(provider=AUTH0):
                                 finally:
                                     setattr(fixture, attribute, False)
                         assert not unapproved.received_redirect, "Token request reached the unapproved origin"
-                        print(f"PASS {app} / {framework}", flush=True)
+                        print(f"PASS {provider.name} / {app} / {framework}", flush=True)
 
 
 if __name__ == "__main__":
-    run(AUTHENTIK if sys.argv[1:] == ["--authentik"] else AUTH0)
+    for provider in PROVIDERS:
+        run(provider)

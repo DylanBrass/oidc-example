@@ -10,7 +10,7 @@ Permission checks let new roles reuse an existing action without an application 
 
 **What and when.** Use a top-level, case-sensitive string array of application roles only when the provider can establish its provenance. The existing signed access token might carry `{"permissions":["read:customer"]}`. The alternative carries `{"roles":["Customer"]}`, or `{"roles":["Customer","Administrator"]}` for both. An issuer may choose a different claim name. Rename only a flat claim with equivalent trusted values. For a nested claim, use the [application-scoped extraction examples](adapting-identity-providers.md#3-read-the-permissions-the-provider-actually-issues) and translate only the two trusted app roles into the two role names. Never grant Administrator because of a global group.
 
-**Verify.** Inspect real access tokens for each assignment, then verify ID token substitution still returns 401. The steps below change authorization only. Keep audience, issuer, signing, lifetime, supported types, token-purpose checks, trusted endpoint origins, PKCE, SDKs and JOSE as configured. Keep existing endpoint paths, HTTP clients, controllers' business calls and deployment.
+**Verify.** Inspect real access tokens for each assignment, then verify ID token substitution still returns 401. The steps below change authorization only. Keep audience, issuer, signing, lifetime, supported types, the configured `OIDC_ACCESS_TOKEN_CHECK`, trusted endpoint origins, PKCE, SDKs and JOSE as configured. Keep existing endpoint paths, HTTP clients, controllers' business calls and deployment.
 
 ## 2. Update the frontends
 

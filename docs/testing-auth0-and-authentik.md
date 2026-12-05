@@ -14,6 +14,8 @@ A practical guide to configuring Auth0 or Authentik for the OIDC reference appli
 
 **Prerequisites:** Docker with Docker Compose, a checkout of the OIDC reference application that supports the mandatory `OIDC_ACCESS_TOKEN_CHECK` environment variable, and access to an Auth0 test tenant or an Authentik installation. A successful frontend login does not establish successful API authentication; complete the verification steps before using the configuration in a deployed application.
 
+The repository owner previously confirmed Auth0 login and API behavior across the three SPAs. With Authentik 2025.10.2 the owner observed login, decoded claims, permission extraction, and admin-only navigation. Live Authentik API access and ID-token rejection were not confirmed. Both token contracts are exercised using local signed fixtures on both backends. The fixtures do not establish live ASP.NET Core compatibility.
+
 Use a test tenant/application and disposable test accounts. Never paste raw tokens, passwords, client secrets or private keys into tickets, online JWT decoders, repository files or chat. The examples use placeholders and fictional resource identifiers. Use HTTPS for deployed applications; loopback HTTP is for local development only.
 
 ## Before starting: understand the configuration
@@ -46,7 +48,7 @@ The same configuration syntax and semantics apply to both backends. The backend 
 | --- | --- |
 | `uid` | Present, nonblank JSON string (not an array) |
 | `token_use=access` | Exact case-sensitive string equality or membership in an array of strings |
-| `aud=https://oidc-demo.example.com/api` | The exact API identifier appears in the audience |
+| `aud=https://api.example.invalid` | The exact API identifier appears in the audience |
 | `aud=api,aud=userinfo` | Both exact audience values are present, in either order |
 | `roles=customer,roles=admin` | Both exact values are present in the roles claim; this illustrates matching, not permission grants |
 | `azp=client-id,uid,scope` | All three requirements must pass |
@@ -56,9 +58,9 @@ Every rule is ANDed. Equality means exact string equality for a scalar and exact
 
 For example, `aud=api` matches `"aud": "api"` and `"aud": ["api", "userinfo"]`, but not `"aud": "api-other"`, `"aud": ["userinfo"]` or `"aud": ["api", 123]`. It also matches `["api", "spa-client"]`: **positive audience matching does not exclude mixed audiences**. The native audience check is always required. The explicit `aud=...` rule repeats that check intentionally to make the token-purpose contract visible to students. It is sufficient only when the issuer reserves the API audience for access tokens. If ID tokens can contain it, require an additional reliably access-only discriminator or use a different issuer contract. An exclusion of one SPA ID is not a universal discriminator either. Do not deploy a policy if mutually exclusive ID/access validation cannot be established.
 
-A missing, empty or syntactically malformed `OIDC_ACCESS_TOKEN_CHECK` prevents backend startup. A token that fails a configured check receives HTTP 401 on protected routes. A valid token lacking an endpoint permission receives HTTP 403. A syntactically valid rule is not automatically a safe rule; the deployer must verify the provider's issuance and resource-binding contract. Never use generic common claims like `sub` alone as proof of token purpose.
+A missing, empty or syntactically malformed `OIDC_ACCESS_TOKEN_CHECK` prevents backend startup. A token that fails a configured check receives HTTP 401 on protected routes. A valid token lacking an endpoint permission receives HTTP 403. Syntactic validity cannot establish the issuer’s contract. The deployer must verify the provider's issuance and resource-binding contract. Never use generic common claims like `sub` alone as proof of token purpose.
 
-**Sources:** [RFC 7519 §4.1.3 — audience](https://www.rfc-editor.org/rfc/rfc7519.html#section-4.1.3), [RFC 8725 §3.9 and §3.12 — audience and mutually exclusive validation](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.12). See [provider adaptations](adapting-identity-providers.md) and [permission configuration](configuring-provider-permissions.md) for further details.
+**Sources:** [RFC 7519 §4.1.3 — audience](https://www.rfc-editor.org/rfc/rfc7519.html#section-4.1.3), [RFC 8725 §3.9 and §3.12 — audience and mutually exclusive validation](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.12). See the [complete rule grammar and implementation](adapting-identity-providers.md#4-keep-mutually-exclusive-api-token-validation) and [provider permission setup](configuring-provider-permissions.md).
 
 ## 1. Auth0
 
@@ -95,7 +97,7 @@ Navigate to **Applications → APIs → Create API**.
 | Setting | Value |
 | --- | --- |
 | Name | OIDC Demo API |
-| Identifier | `https://oidc-demo.example.com/api` |
+| Identifier | `https://api.example.invalid` |
 | Signing algorithm | RS256 |
 
 The identifier is the API's audience; it need not resolve to a real website. For this Auth0 recipe it must be distinct from the SPA client ID and reserved by the issuer for API access tokens (not ID tokens). The application itself permits a shared audience when a different reliable token-purpose contract is configured.
@@ -138,7 +140,7 @@ The values are case-sensitive. Save both.
 
 Return to **Applications → Applications → OIDC Demo → API Access (Accès à l’API)**. This is the application-side screen, not the API's Permissions tab.
 
-1. Locate the **OIDC Demo API** row. Confirm that its identifier matches `https://oidc-demo.example.com/api`.
+1. Locate the **OIDC Demo API** row. Confirm that its identifier matches `https://api.example.invalid`.
 2. Open the access editor for that API (click **Edit** or the user-delegated access entry in the row, depending on the dashboard version).
 3. In the right-side panel, select **User-Delegated Access (Accès délégué par l’utilisateur)**.
 4. If the application is not yet authorized, click **Grant Access (Accorder l’accès)** or select **Authorized**.
@@ -334,14 +336,14 @@ FRONTEND=angular
 BACKEND=spring-boot
 APP_PUBLIC_URL=http://localhost:3000
 OIDC_ISSUER=https://YOUR-TENANT.auth0.com/
-OIDC_CLIENT_ID=YOUR_SPA_CLIENT_ID
-OIDC_AUDIENCE=https://oidc-demo.example.com/api
-OIDC_ACCESS_TOKEN_CHECK="aud=https://oidc-demo.example.com/api"
+OIDC_CLIENT_ID=demo-spa
+OIDC_AUDIENCE=https://api.example.invalid
+OIDC_ACCESS_TOKEN_CHECK="aud=https://api.example.invalid"
 OIDC_SCOPES="openid profile email"
 OIDC_ENDPOINT_ORIGINS=
 ```
 
-Use the actual tenant domain (including the region if applicable) and exact issuer from discovery. Keep its trailing slash when present. `OIDC_CLIENT_ID` is the SPA ID, **not** the provisioning M2M client ID. The frontend sends the `audience` parameter in its authorization request. Set the positive `aud=...` check to the same exact API identifier. No source changes are needed for this token contract. No token-purpose default exists.
+Replace the issuer, `demo-spa` client ID, and API identifier with the actual values. Use the exact issuer from discovery. Keep its trailing slash when present. `OIDC_CLIENT_ID` is the SPA ID, **not** the provisioning M2M client ID. The frontend sends the `audience` parameter in its authorization request. Set the positive `aud=...` check to the same exact API identifier. No source changes are needed for this token contract. No token-purpose default exists.
 
 ### 1.7. Start and test Auth0
 
@@ -453,14 +455,14 @@ FRONTEND=angular
 BACKEND=spring-boot
 APP_PUBLIC_URL=http://localhost:3000
 OIDC_ISSUER=https://YOUR-AUTHENTIK/application/o/oidc-demo/
-OIDC_CLIENT_ID=YOUR_AUTHENTIK_CLIENT_ID
-OIDC_AUDIENCE=YOUR_AUTHENTIK_CLIENT_ID
-OIDC_ACCESS_TOKEN_CHECK="azp=YOUR_AUTHENTIK_CLIENT_ID,uid,scope"
+OIDC_CLIENT_ID=demo-spa
+OIDC_AUDIENCE=demo-spa
+OIDC_ACCESS_TOKEN_CHECK="azp=demo-spa,uid,scope"
 OIDC_SCOPES="openid profile email oidc_demo"
 OIDC_ENDPOINT_ORIGINS=
 ```
 
-Use the same generated public client ID in `OIDC_CLIENT_ID`, `OIDC_AUDIENCE` and the `azp=...` requirement. These are literal values, not variable references interpreted by the validator. The API requires a matching `azp`, a nonblank string `uid` and a nonblank string `scope`. It does not require a particular scope value. To additionally enforce scalar shape for `azp`, use `OIDC_ACCESS_TOKEN_CHECK="azp,azp=YOUR_AUTHENTIK_CLIENT_ID,uid,scope"`. The frontend sends an `audience` parameter; verify that the installed provider accepts the authorization request. Add exact extra HTTPS protocol origins to `OIDC_ENDPOINT_ORIGINS` only if needed for browser CSP. No Java or C# method replacement is required for this token contract.
+Replace `demo-spa` with the same generated public client ID in `OIDC_CLIENT_ID`, `OIDC_AUDIENCE` and the `azp=...` requirement. These are literal values, not variable references interpreted by the validator. The API requires a matching `azp`, a nonblank string `uid` and a nonblank string `scope`. It does not require a particular scope value. To additionally enforce scalar shape for `azp`, use `OIDC_ACCESS_TOKEN_CHECK="azp,azp=YOUR_AUTHENTIK_CLIENT_ID,uid,scope"`. The frontend sends an `audience` parameter; verify that the installed provider accepts the authorization request. Add exact extra HTTPS protocol origins to `OIDC_ENDPOINT_ORIGINS` only if needed for browser CSP. No Java or C# method replacement is required for this token contract.
 
 ```sh
 docker compose up --build --force-recreate
@@ -473,7 +475,7 @@ Sign in, open Profile, reload and use the API Playground. Inspect both tokens as
 | Check | Auth0 | Authentik |
 | --- | --- | --- |
 | Configured API audience | Dedicated API identifier | Same value as SPA client ID |
-| Explicit purpose check | `aud=https://oidc-demo.example.com/api` | `azp=YOUR_AUTHENTIK_CLIENT_ID,uid,scope` |
+| Explicit purpose check | `aud=https://api.example.invalid` | `azp=YOUR_AUTHENTIK_CLIENT_ID,uid,scope` |
 | Why the ID token fails | It must not contain the reserved API audience | It must not satisfy all access-only claim requirements |
 | Signature, issuer, audience membership, expiry, subject | Required | Required |
 | Permissions | Strict top-level string array | Same |
@@ -491,9 +493,9 @@ docker compose down
 docker compose up --build --force-recreate -d
 ```
 
-4. Sign in, inspect fresh tokens and run the access matrix and ID-token substitution checks in sections 3–4. Changing only the backend-purpose rule requires recreating the backend, but rebuilding/recreating both is a simple safe workflow.
+4. Sign in, inspect fresh tokens and run the access matrix and ID-token substitution checks in sections 3–4. For a purpose-rule-only change, recreate the backend with `docker compose up -d --force-recreate backend`.
 
-The same Java and C# source code is used for both providers. The root `compose.yaml` supplies `OIDC_ACCESS_TOKEN_CHECK` to the backend only. Spring Boot integrates the parsed requirements into native JWT validation; ASP.NET Core applies equivalent requirements through its JWT authentication policy. Configure the token contract in `.env` instead of editing or swapping validators. The identity provider must satisfy the documented token and permission contracts.
+The same Java and C# source code is used for both providers. The root `compose.yaml` supplies `OIDC_ACCESS_TOKEN_CHECK` to the backend only. [Spring JwtConfiguration.java](../backends/spring-boot/src/main/java/example/oidc/configuration/JwtConfiguration.java) parses the setting at startup and adds [AccessTokenCheck](../backends/spring-boot/src/main/java/example/oidc/configuration/AccessTokenCheck.java) to the native JWT validation chain. [ASP.NET Core Program.cs](../backends/aspnet-core/src/Program.cs) parses the same setting before startup, then [JwtPolicy.cs](../backends/aspnet-core/src/Configuration/JwtPolicy.cs) evaluates [AccessTokenCheck](../backends/aspnet-core/src/Configuration/AccessTokenCheck.cs) in JWT Bearer's `OnTokenValidated` event. Both checks inspect the original signed payload after native signature verification. Configure the token contract in `.env` instead of editing or swapping validators. The identity provider must satisfy the documented token and permission contracts.
 
 ## 3. Verify authentication and authorization
 
@@ -578,12 +580,12 @@ Illustrative Auth0 access-token claims (with API and UserInfo audiences):
 ```json
 {
   "iss": "https://YOUR-TENANT.auth0.com/",
-  "aud": ["https://oidc-demo.example.com/api", "https://YOUR-TENANT.auth0.com/userinfo"],
+  "aud": ["https://api.example.invalid", "https://YOUR-TENANT.auth0.com/userinfo"],
   "permissions": ["read:customer"]
 }
 ```
 
-Auth0 may instead emit `aud` as a single string. Both formats satisfy the positive `aud=https://oidc-demo.example.com/api` rule. The ID token must not include this reserved API audience. A mixed SPA/API token would satisfy positive audience matching; use another reliable positive discriminator if your issuer cannot guarantee separation.
+Auth0 may instead emit `aud` as a single string. Both formats satisfy the positive `aud=https://api.example.invalid` rule. The ID token must not include this reserved API audience. A mixed SPA/API token would satisfy positive audience matching; use another reliable positive discriminator if your issuer cannot guarantee separation.
 
 Illustrative Authentik access-token claims (shared-audience configuration):
 

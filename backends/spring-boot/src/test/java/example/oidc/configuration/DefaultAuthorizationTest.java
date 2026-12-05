@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = "OIDC_ACCESS_TOKEN_CHECK=purpose=access",
     classes = {DemoApplication.class, DefaultAuthorizationTest.NewApi.class})
 class DefaultAuthorizationTest {
   @LocalServerPort int port;

@@ -13,7 +13,7 @@ compose=(docker compose --env-file .env.example --project-name "oidc-smoke-$FRON
   .services.frontend.build.dockerfile == ("frontends/" + $frontend + "/Dockerfile") and
   (.services.backend.build.context | endswith("/backends/" + $backend)) and
   (.services.frontend.build.args | keys) == ["APP_PUBLIC_URL", "OIDC_AUDIENCE", "OIDC_CLIENT_ID", "OIDC_ENDPOINT_ORIGINS", "OIDC_ISSUER", "OIDC_SCOPES"] and
-  (.services.backend.environment | keys) == ["OIDC_AUDIENCE", "OIDC_CLIENT_ID", "OIDC_ISSUER"] and
+  (.services.backend.environment | keys) == ["OIDC_ACCESS_TOKEN_CHECK", "OIDC_AUDIENCE", "OIDC_CLIENT_ID", "OIDC_ISSUER"] and
   (.services.backend.ports // [] | length) == 0' >/dev/null
 
 if [[ ${3:-} != --config-only ]]; then

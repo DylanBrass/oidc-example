@@ -1,6 +1,5 @@
-using System.Text.Json;
+using System.IdentityModel.Tokens.Jwt;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using OidcDemo.BusinessLayer;
 using OidcDemo.Configuration;
@@ -13,6 +12,8 @@ var settings = new DemoSettings(
     builder.Configuration["OIDC_CLIENT_ID"] ?? builder.Configuration["Oidc:ClientId"]!,
     builder.Configuration["OIDC_AUDIENCE"] ?? builder.Configuration["Oidc:Audience"]!);
 if (!settings.IsValid()) throw new InvalidOperationException("Invalid OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE");
+// Require the issuer's access-token-only contract at startup. See docs/adapting-identity-providers.md.
+var purpose = new AccessTokenCheck(builder.Configuration["OIDC_ACCESS_TOKEN_CHECK"]);
 builder.Services.AddSingleton(settings);
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -22,6 +23,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.Audience = settings.Audience;
         options.MapInboundClaims = false;
         options.IncludeErrorDetails = false;
+        // The default handler's registered-claim parser rejects arrays for optional claims
+        // consumed by the configured purpose rules. Use JWT Bearer's built-in alternate validator.
+        options.UseSecurityTokenValidators = true;
         var metadataAddress = new Uri(settings.Issuer.TrimEnd('/') + "/.well-known/openid-configuration");
         options.MetadataAddress = metadataAddress.AbsoluteUri;
         options.BackchannelHttpHandler = new DiscoveryIssuerCheck(settings.Issuer, metadataAddress);
@@ -41,12 +45,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidAlgorithms = ["RS256"],
             TypeValidator = (type, token, parameters) =>
                 type is "JWT" or "at+jwt" or "application/at+jwt" ||
-                (string.IsNullOrEmpty(type) && token is JsonWebToken jwt &&
-                    !jwt.TryGetHeaderValue<JsonElement>("typ", out _))
+                (string.IsNullOrEmpty(type) && token is JwtSecurityToken jwt &&
+                    !jwt.Header.ContainsKey("typ"))
                     ? type ?? "" : throw new SecurityTokenInvalidTypeException(),
             ClockSkew = TimeSpan.FromSeconds(30)
         };
-        options.Events = JwtPolicy.Events(settings);
+        options.Events = JwtPolicy.Events(purpose);
     });
 
 // Enforce application permissions independently of the SPA. See docs/adapting-identity-providers.md.

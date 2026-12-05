@@ -1,12 +1,12 @@
 # Adapt the applications to an identity provider
 
-The reference configuration targets Auth0 with a custom API, RS256, and RBAC permissions in the access token. Local signed fixtures exercise the shipped policy and the documented alternate backend methods. For the owner’s live observations and their limits, see the [Auth0 and Authentik connection guide](testing-auth0-and-authentik.md). Standard OIDC discovery and sign-in can work even when the provider's access-token format, API audience, permission claims, or logout require changes. RFC 9068 is optional. This API accepts signed JWTs, so opaque tokens and introspection are outside the example.
+The reference configuration targets Auth0 with a custom API, RS256, and RBAC permissions in the access token. Local signed fixtures exercise the two explicit configurations with the same backend builds. For the owner’s live observations and their limits, see the [Auth0 and Authentik connection guide](testing-auth0-and-authentik.md). Standard OIDC discovery and sign-in can work even when the provider's access-token format, API audience, permission claims, or logout require changes. RFC 9068 is optional. This API accepts signed JWTs, so opaque tokens and introspection are outside the example.
 
 A **role** groups users or capabilities. A **permission** grants an application action, such as `read:customer`. An **OAuth scope** describes delegated access requested by a client and granted by an authorization server. A client asking for a scope does not automatically give a user an application permission. Keep the existing permission checks when switching providers. See [provider-side setup](configuring-provider-permissions.md) to issue the expected claim or [direct role checks](using-role-based-authorization.md) if the client's policy requires them.
 
 ## 1. Select the deployment and inspect what it issues
 
-Sign out of the old provider. Choose the applications, then copy the root template and set the new public values. The issuer must match discovery exactly, including any trailing slash. For the shipped token-purpose policy, reserve a dedicated API audience distinct from OIDC client identifiers in the issuer's trust domain. Equal configured values are valid, but a shared-audience token receives 401 with the shipped policy.
+Sign out of the old provider. Choose the applications, then copy the root template and set the new public values. The issuer must match discovery exactly, including any trailing slash. Verify the API resource binding and set an explicit access-token check for the chosen issuer. Equal client and audience values are allowed when the issuer guarantees the shared identifier represents this application/API boundary.
 
 ```dotenv
 FRONTEND=angular
@@ -16,6 +16,7 @@ OIDC_ISSUER=https://identity.example.com/
 OIDC_CLIENT_ID=example-spa
 OIDC_AUDIENCE=https://api.example.com
 OIDC_SCOPES="openid profile email"
+OIDC_ACCESS_TOKEN_CHECK="aud=https://api.example.com"
 ```
 
 Use the provider's documented discovery URL and check `issuer`, `authorization_endpoint`, `token_endpoint`, `jwks_uri`, `userinfo_endpoint` when used, and `end_session_endpoint` when available. Inspect the authorization code exchange locally in the browser's Network panel. Its `access_token` goes to the REST API as a bearer. Its `id_token` establishes the SPA session. An application session identifier is a separate credential. Keep all bearer tokens private, including in browser export files, shell history, screenshots, and logs.
@@ -134,55 +135,43 @@ if (payload.RootElement.TryGetProperty("groups", out var groups) &&
 
 ## 4. Keep mutually exclusive API token validation
 
-**What and why.** Keep native signature, issuer, audience, timestamp and supported-type checks. The issuer must guarantee that only this API's access tokens can satisfy the audience policy. An ID token with the SPA audience is rejected, even if signed by the same key and carrying the same permissions. A token that includes both the API and SPA audiences is rejected. Auth0 can include its UserInfo audience along with a custom API audience. Other co-audiences are safe only under the documented issuer guarantee for this deployment. Treat `typ`, `uid`, `azp`, or `scope` alone as insufficient proof. [RFC 8725 §§3.8–3.12](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.12)
+Set `OIDC_ACCESS_TOKEN_CHECK` to explicit requirements the trusted issuer guarantees only this API's access tokens can satisfy. It is required at backend startup even when the client ID and API audience are distinct. Equal values are accepted at configuration time and do not select a policy. The rules apply after native JWT authentication and before permission checks. An unmet rule or ambiguous payload produces 401 on protected routes. The rules never grant permissions.
 
-**Where and how.** Spring's [application.yml](../backends/spring-boot/src/main/resources/application.yml) binds the native issuer, audience and algorithm properties. [JwtConfiguration.decoder](../backends/spring-boot/src/main/java/example/oidc/configuration/JwtConfiguration.java) reads those properties and binds the HTTPS discovery document to the issuer before passing its HTTPS JWKS URI to Nimbus. Spring Security 7.2's native issuer discovery checks the exact metadata issuer and requires a key URI. It can pass an HTTP key URI to its transport. The decoder builder's transport hook uses `RestOperations`. The reference keeps a small HTTPS metadata check using `RestClient`, then lets Nimbus fetch and cache keys, handle rotation, and validate signatures and supported types. Decoder initialization stays lazy so anonymous requests remain available if the issuer is unavailable. [Spring Security 7.2 discovery source](https://github.com/spring-projects/spring-security/blob/7.2.0/oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtDecoderProviderConfigurationUtils.java) · [Nimbus decoder source](https://github.com/spring-projects/spring-security/blob/7.2.0/oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java) The custom bean composes native issuer, audience and timestamp validators with expiry presence, a nonblank subject, and exclusion of the SPA audience. In [.NET Program.cs](../backends/aspnet-core/src/Program.cs), `Authority`, `Audience` and `TokenValidationParameters` enforce exact issuer and audience, signed tokens, required expiry, lifetime including applicable `nbf`, algorithm and supported type. [JwtPolicy.Events](../backends/aspnet-core/src/Configuration/JwtPolicy.cs) adds the subject and mixed-audience rules. Both use 30 seconds of lifetime tolerance and accept absent `typ`, `JWT`, `at+jwt`, and `application/at+jwt`. Neither requires `client_id` or `jti` for ordinary JWTs. The conservative SPA-audience exclusion remains because the reference has no live tenant evidence for a broader issuer contract. Auth0 documents that the ID-token audience is the application and the access-token audience includes the target API. A custom API access token can also list UserInfo. [Auth0 ID tokens](https://auth0.com/docs/secure/tokens/id-tokens) · [Auth0 access token validation](https://auth0.com/docs/secure/tokens/access-tokens/validate-access-tokens)
+### Rule format
 
-The deployment settings in Spring's YAML and the central validators are intentionally separate. The YAML binds the values, and the guarded decoder supplies the native checks and transport.
+Use a comma-separated list of positive requirements. Every entry must match. Surrounding whitespace is trimmed from entries, names, and configured values. Claim strings in tokens are compared as issued. Compose handles the outer quotes in `.env`.
 
-```yaml
-spring:
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: ${OIDC_ISSUER:https://identity.example.invalid/}
-          audiences: ${OIDC_AUDIENCE:https://api.example.invalid}
-          jws-algorithms: RS256
-demo:
-  client-id: ${OIDC_CLIENT_ID:demo-spa}
-```
+| Entry | Required JSON shape and value |
+|---|---|
+| `name` | One present, nonblank JSON string. An array fails, even when it contains one nonblank string. |
+| `name=value` | A nonblank string equal to the literal, or a nonempty array entirely of nonblank strings with the literal as one element. This applies to every claim name. |
+| `name,name=value` | The scalar string must equal the literal. |
+| `aud=api,aud=userinfo` | Both values must be present, in either order. A single scalar cannot satisfy both. The same holds for `roles=customer,roles=admin`. |
 
-```java
-JwtTimestampValidator lifetime = new JwtTimestampValidator(Duration.ofSeconds(30));
-lifetime.setAllowEmptyExpiryClaim(false);
-decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-    new JwtIssuerValidator(issuer), new JwtAudienceValidator(jwt.getAudiences().getFirst()), lifetime,
-    new JwtClaimValidator<>("sub", value -> value instanceof String subject && !subject.isBlank()),
-    accessTokenValidator(clientId)));
-```
+Names are case-sensitive top-level keys matching `[A-Za-z_][A-Za-z0-9_-]*`. Literal values use ordinal, case-sensitive comparison. For example, `aud=api` accepts `"aud":"api"` and `"aud":["api","userinfo"]`. It rejects `"aud":"other-api"`, `"aud":[]`, and `"aud":["api",null]`. Missing claims, blank strings, objects, numbers, booleans, nulls, and arrays containing a blank, null, nested array, or nonstring fail the check. Duplicate JSON members are rejected before evaluation. Duplicate rules such as `aud=api, aud = api` are invalid after trimming.
 
-In .NET the equivalent lifetime and algorithm settings are part of the existing JWT Bearer options. Keep the exact issuer validator, type filter and trusted backchannel configured alongside them.
+Empty entries and values, controls such as tabs and line breaks, extra equals signs, and malformed operators are configuration errors. Inequality, negation, OR, parentheses, internal quoting, escaping, glob or regex expressions, and nested lookups are outside the grammar. Values can contain ordinary URI punctuation such as `:/#-._%`. The characters `! < > ( ) ' " \ | * ?`, the sequence `&&`, and the delimiters `, =` are reserved. The evaluator performs no interpolation or whitespace splitting on a claim. Enter the actual client or resource value rather than `$CLIENT_ID`.
 
-```csharp
-options.Authority = settings.Issuer;
-options.Audience = settings.Audience;
-options.MapInboundClaims = false;
-// Inside the existing TokenValidationParameters initializer:
-ValidateIssuer = true,
-ValidateAudience = true,
-IgnoreTrailingSlashWhenValidatingAudience = false,
-ValidateLifetime = true,
-RequireExpirationTime = true,
-RequireSignedTokens = true,
-ValidateIssuerSigningKey = true,
-ValidAlgorithms = ["RS256"],
-ClockSkew = TimeSpan.FromSeconds(30)
-```
+### Choose the rule from the issuer's guarantees
 
-The dedicated-audience rule lives in `JwtConfiguration.accessTokenValidator(String)` and `JwtPolicy.IsAccessToken(JsonWebToken, JsonElement, string)`. Equal audience and client ID are valid configuration values. A token carrying the shared value fails the shipped policy with 401 even when sign-in succeeds. Replace only the relevant method when the issuer can guarantee a different mutually exclusive contract. The [connection guide](testing-auth0-and-authentik.md#authentik-2025102-with-a-dedicated-shared-audience-contract) contains both complete before/after methods and how to restore the defaults.
+- **Dedicated resource.** `aud=https://api.example.com` intentionally repeats the native audience membership check. Choose it only if the issuer reserves that API audience for access tokens. An ID token with the SPA audience alone fails. API plus UserInfo succeeds. An otherwise valid signed JWT with both SPA and API audiences also passes an audience-only rule, even if it is an ID token. The fixture demonstrates that synthetic case, independently of what the issuer actually issues. An exclusion for the SPA would still say nothing about ID tokens for another client. If the provider can include the API audience in ID tokens, require another reliable positive access-only discriminator or do not deploy this contract. [Auth0 ID tokens](https://auth0.com/docs/secure/tokens/id-tokens) · [Auth0 access-token validation](https://auth0.com/docs/secure/tokens/access-tokens/validate-access-tokens)
+- **Shared client and resource identifier.** The shared audience alone cannot distinguish access and ID tokens or establish a resource boundary. Use a dedicated per-provider issuer and an issuer-guaranteed access-only contract, as in the [tested fixture configurations](testing-auth0-and-authentik.md). A valid signature, issuer, audience, and lifetime can still describe a JWT intended for a different use.
+- **Documented access-only claim.** A provider may support a rule such as `token_use=access`. Use it only with independently verified native resource binding and a documented purpose guarantee. Nonce, scope, subject, or claims such as `azp` and `uid` are not universal purpose markers. Do not use a policy that ID tokens can satisfy. [RFC 8725 §§3.9 and 3.12](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.9)
 
-**When.** If a provider requires another mutually exclusive token-purpose rule, adapt that method and retain the native validation chain. Do not overwrite the standard validators. A provider issuing only client-audience JWTs needs a separately established API binding and documented purpose discriminator. If you cannot establish both, stop the JWT-only integration. The Cognito recipe below provides a concrete additional predicate.
+### Implementation
+
+Spring reads `OIDC_ACCESS_TOKEN_CHECK` in [JwtConfiguration.java](../backends/spring-boot/src/main/java/example/oidc/configuration/JwtConfiguration.java), parses it eagerly, and adds [AccessTokenCheck](../backends/spring-boot/src/main/java/example/oidc/configuration/AccessTokenCheck.java) to the native JWT validator chain. Nimbus still verifies signatures and resolves keys through the existing HTTPS discovery guard. Discovery stays lazy. The validator inspects the verified compact JWT payload because normalized claims can lose original JSON types. ASP.NET Core constructs [AccessTokenCheck](../backends/aspnet-core/src/Configuration/AccessTokenCheck.cs) in [Program.cs](../backends/aspnet-core/src/Program.cs). [JwtPolicy](../backends/aspnet-core/src/Configuration/JwtPolicy.cs) evaluates it in `OnTokenValidated` using the same parsed payload it uses for permission shape checks. ASP.NET Core uses JWT Bearer’s built-in `JwtSecurityTokenHandler` path. IdentityModel’s default `JsonWebTokenHandler` rejects array-valued `azp` before the generic rule can check its shape. Native signature, issuer, audience, lifetime and JOSE validation still run. [IdentityModel 8.19.2 payload reader](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/8.19.2/src/Microsoft.IdentityModel.JsonWebTokens/Json/JsonWebToken.PayloadClaimSet.cs)
+
+Both frameworks retain trusted signing algorithms, exact issuer, native audience membership, expiration, applicable `nbf`, a nonblank subject, and 30 seconds of lifetime tolerance. They accept absent `typ`, `JWT`, `at+jwt`, and `application/at+jwt` under the existing JOSE type rules. RFC 9068 is optional. Its explicit JOSE type is a useful discriminator in a matching resource server, but these payload-only rules cannot require any header value. The sample does not implement the full RFC 9068 profile. [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html)
+
+### Adapting to opaque or encrypted access tokens
+
+The demo's SPAs decode signed JWT access tokens for permission-aware UI and selected Profile claims. Angular also reads the access token's `exp`. Authorization Code with PKCE and bearer transport can remain when access tokens become opaque or encrypted. Adapt all three SPAs to read permissions from a backend-authenticated session or permissions endpoint and use the token response's `expires_in` or SDK-managed expiry. Backend authorization stays authoritative.
+
+- **Opaque or reference tokens.** Use a trusted introspection endpoint with backend-only credentials and bounded timeouts. Fail closed on errors or inactive responses. Validate resource binding, token purpose and permissions from the response. Spring Security has native opaque-token introspection. ASP.NET Core requires a suitable introspection handler or library in place of JWT Bearer for these tokens. [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html) · [Spring Security opaque tokens](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/opaque-token.html)
+- **Signed-then-encrypted JWTs (JWE).** Configure API-side decryption keys and trusted encryption algorithms, then validate the decrypted inner signature and claims. Store and rotate decryption keys securely. Spring's Nimbus decoder can use a suitable JWT processor. .NET IdentityModel supports token decryption keys. Evaluate the verified inner payload for purpose and permission shape. [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516.html) · [NimbusJwtDecoder](https://docs.spring.io/spring-security/reference/api/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.html) · [.NET token decryption keys](https://learn.microsoft.com/en-us/dotnet/api/microsoft.identitymodel.tokens.tokenvalidationparameters.tokendecryptionkey)
+
+These are authentication-layer and SPA adaptations. The sample implements signed JWT access tokens with compatible issuer, resource, algorithm, subject, lifetime, and permission semantics. Its controllers, business services, and native permission gates can stay where compatible. Providers that cannot establish a reliable token-purpose and resource contract are outside the sample.
 
 ## 5. Adapt trusted endpoints, algorithms, and logout
 
@@ -218,7 +207,7 @@ Use `docker compose up --build --force-recreate` at the root with the new `.env`
 
 Both APIs authenticate a supplied bearer on public routes. An invalid bearer yields 401 in Spring Security. ASP.NET Core can still serve the route anonymously. See the [REST API reference](rest-api.md).
 
-Also test the corresponding direct routes and navigation links. Give the API an ID token, a mixed SPA/API audience, wrong issuer, wrong resource, missing/expired expiry, invalid signature, unsigned token and an unapproved algorithm in a controlled fixture. Expect 401 on protected endpoints. Confirm malformed and unknown grants cannot pass a permission policy. See [verification commands](testing.md).
+Also test the corresponding direct routes and navigation links. Use a controlled fixture to verify 401 for ID-token substitution under the chosen issuer contract, a wrong issuer or resource, missing or expired expiry, an invalid signature, an unsigned JWT, and an unapproved algorithm. Also verify the documented acceptance of additional audiences under the positive rule. Confirm malformed and unknown grants cannot pass a permission policy. See [verification commands](testing.md).
 
 | Symptom | Check |
 |---|---|
@@ -233,23 +222,23 @@ To add a permission-protected feature, follow the explicit customer and admin gu
 
 ## Provider recipes
 
-These source alternatives are documented against the linked APIs. They have not been executed against live providers. The local fixtures test the shipped reference policy and the documented Authentik method replacements in isolation. Apply only the amendments warranted by the selected token contract.
+These source alternatives are documented against the linked APIs. They have not been executed against live providers. The local fixtures test both documented rule configurations against the same builds. Apply only the amendments warranted by the selected token contract.
 
 ### Auth0
 
 | Unchanged | .env | SPA source | API source | Prerequisites |
 |---|---|---|---|---|
-| Entire baseline for native API permissions | Tenant issuer, public client, API Identifier | Keep `audience` | Keep dedicated resource validation | Enable RBAC and include permissions in the API token |
+| Entire baseline for native API permissions | Tenant issuer, public client, API Identifier | Keep `audience` | Set the positive dedicated-audience rule | Enable RBAC and include permissions in the API token |
 
-`customParamsAuthRequest: { audience: config.audience }` and `extraQueryParams: { audience: config.audience }` are already the required settings. If adapting from an RFC 8707 deployment, replace `{ resource: ... }` or `resource: ...` with those existing properties. `{"permissions":["read:customer"]}` works unchanged. Use the namespaced example in step 3 if the tenant sends a literal URL claim instead. Default Auth0 JWT and RFC 9068 dialects can satisfy this policy when the audience is dedicated and ID tokens cannot use it. Check RS256 and the registered RP return URL, then verify the full matrix and actual logout. [Auth0 RBAC](https://auth0.com/docs/get-started/apis/enable-role-based-access-control-for-apis) · [Auth0 RP logout](https://auth0.com/docs/authenticate/login/logout/log-users-out-of-auth0)
+`customParamsAuthRequest: { audience: config.audience }` and `extraQueryParams: { audience: config.audience }` are already the required settings. If adapting from an RFC 8707 deployment, replace `{ resource: ... }` or `resource: ...` with those existing properties. `{"permissions":["read:customer"]}` works unchanged. Use the namespaced example in step 3 if the tenant sends a literal URL claim instead. Configure `OIDC_ACCESS_TOKEN_CHECK="aud=https://api.example.com"` with your actual API identifier. Auth0 JWT dialects, including RFC 9068, can satisfy the rule when the API audience is reserved for access tokens. Check RS256 and the registered RP return URL, then verify the full matrix and actual logout. [Auth0 RBAC](https://auth0.com/docs/get-started/apis/enable-role-based-access-control-for-apis) · [Auth0 RP logout](https://auth0.com/docs/authenticate/login/logout/log-users-out-of-auth0)
 
 ### Authentik
 
 | Unchanged | .env | SPA source | Backend source |
 |---|---|---|---|
-| PKCE, JWT validation, and strict permissions array | Dedicated per-provider issuer, public client ID as the audience, scopes `openid profile email oidc_demo` | Keep the existing `audience` parameter and permission reader for this setup | Replace the single token-purpose method in the chosen backend |
+| PKCE, native JWT validation, strict permissions array | Dedicated issuer, public client ID as audience, scopes `openid profile email oidc_demo`, and `OIDC_ACCESS_TOKEN_CHECK="azp=demo-spa,uid,scope"` with the actual client ID | Keep the current audience parameter and permission reader for this setup | Keep the configured rule evaluator |
 
-In the setup observed on Authentik 2025.10.2, the JWT access-token serializer adds `azp`, `uid`, and `scope` to a token whose audience is the provider's client ID. Both token kinds may contain nonce and mapped permissions. Use the [connection guide](testing-auth0-and-authentik.md#authentik-2025102-with-a-dedicated-shared-audience-contract) to configure the provider, substitute the exact backend method, and test ID-token rejection. The method requires a singleton client audience, exact string `azp`, and nonblank string `uid` and `scope`. Apply it only to the dedicated application/API with controlled grants and mappings that reserve the complete discriminator for access tokens. Verify that resource binding and token purpose hold on the actual tenant and after upgrades. [Authentik 2025.10.2 token serializer](https://github.com/goauthentik/authentik/blob/version/2025.10.2/authentik/providers/oauth2/id_token.py) · [RFC 8725 §3.12](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.12)
+In Authentik 2025.10.2, the access-token serializer adds `azp`, `uid`, and `scope`. Nonce and mapped permissions can be shared by both token kinds. Use the [connection guide](testing-auth0-and-authentik.md#2-authentik) to verify exact values, JSON types, and ID-token rejection. Apply only to a dedicated issuer with controlled grants and mappings that reserve the complete discriminator for access tokens. For scalar `azp` enforcement, configure `azp,azp=demo-spa,uid,scope`. A shared audience alone cannot establish purpose. [Authentik 2025.10.2 token serializer](https://github.com/goauthentik/authentik/blob/version/2025.10.2/authentik/providers/oauth2/id_token.py)
 
 ### Amazon Cognito
 
@@ -259,27 +248,7 @@ In the setup observed on Authentik 2025.10.2, the JWT access-token serializer ad
 
 Use `OIDC_ISSUER=https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE` and `OIDC_AUDIENCE=https://api.example.com`. Request the required public API scopes by their full identifiers. Apply steps 2 and 5 for the documented hosted domain. `{"token_use":"access","client_id":"example-spa","aud":"https://api.example.com","cognito:groups":["demo-customers"]}` illustrates the distinction between client and resource. Keep `permissions` if the provider-side trigger emits it. Otherwise replace `groups` with `cognito:groups` in step 3, including the corresponding Java and C# claim lookup.
 
-Replace the return expression in the Spring `accessTokenValidator` method with the following. It retains the SPA audience exclusion and requires the provider's access purpose and client identity while native validation still checks the API audience.
-
-```java
-return new DelegatingOAuth2TokenValidator<>(
-    new JwtClaimValidator<List<String>>(
-        "aud", audiences -> audiences != null && !audiences.contains(clientId)),
-    new JwtClaimValidator<Object>("token_use", "access"::equals),
-    new JwtClaimValidator<Object>("client_id", clientId::equals));
-```
-
-In .NET replace the return expression in `IsAccessToken`. Check exact JSON types and keep the configured API audience validation in `Program.cs`.
-
-```csharp
-return !token.Audiences.Contains(clientId, StringComparer.Ordinal) &&
-    claims.TryGetProperty("token_use", out var purpose) &&
-    purpose.ValueKind == JsonValueKind.String &&
-    purpose.GetString() == "access" &&
-    claims.TryGetProperty("client_id", out var client) &&
-    client.ValueKind == JsonValueKind.String &&
-    client.GetString() == clientId;
-```
+If the provider guarantees a scalar `token_use` and `client_id` and independently binds the JWT to the API, configure `OIDC_ACCESS_TOKEN_CHECK="token_use,token_use=access,client_id,client_id=example-spa"` with the actual client ID. The bare requirements enforce JSON scalar shape. Native audience membership still applies. An access JWT that has the correct `client_id` but lacks the intended API audience is out of scope for this example.
 
 Use a fixed hosted logout URL in place of the standard end-session lookup. In Angular set `destination = url.href` inside the existing `try` and keep its `finally` cleanup. In Vue/React replace the discovery/signout block after `await manager.removeUser()` with the same URL construction and `location.assign(url.href)`. Use `this.config` for the client ID and logout URL in the Angular service.
 
@@ -337,7 +306,7 @@ Keep the token validator when the issuer contract and supported header types mat
 |---|---|---|---|---|
 | Public client flow and endpoint policies | Tenant-specific v2 issuer, distinct API app ID as aud, scope `api://API-ID/demo.access` | Remove Auth0 request property | Rename flat `roles` when values match and require the approved delegated scope | Dedicated API registration issuing v2 delegated tokens |
 
-A delegated token may have `{"scp":"demo.access","roles":["read:customer"]}`. App role values are user entitlements in this configuration. Require the exact delegated scope in addition to native checks so app-only tokens fail. In Spring compose the shipped `accessTokenValidator` predicate with `new JwtClaimValidator<Object>("scp", value -> value instanceof String scope && List.of(scope.split(" ")).contains("demo.access"))` using a `DelegatingOAuth2TokenValidator<>`. In .NET append `&& claims.TryGetProperty("scp", out var scope) && scope.ValueKind == JsonValueKind.String && scope.GetString()!.Split(' ').Contains("demo.access", StringComparer.Ordinal)` to `IsAccessToken`'s return expression. Keep the tenant issuer and API app registration independent of the SPA and reject tokens for Microsoft Graph. If discovery legitimately has split origins, apply step 5. Test app-only JWT and ID-token rejection as well as missing scope. [Entra token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference) · [Delegated and application permissions](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/app-integration/application-delegated-permission-access-tokens-identity-platform)
+A delegated token may have `{"scp":"demo.access","roles":["read:customer"]}`. The app role values are user entitlements in this configuration. If the issuer guarantees the exact single delegated scope string for this API, configure `OIDC_ACCESS_TOKEN_CHECK="scp,scp=demo.access"`. It requires a scalar claim equal to that literal. A token containing multiple space-delimited scopes does not satisfy this rule. For such a deployment, use another issuer-guaranteed discriminator or a separately reviewed authentication-layer extension. Keep the tenant issuer and API registration independent of the SPA and reject tokens for Microsoft Graph. If discovery has split origins, apply step 5. Test app-only and ID JWTs and a missing scope. [Entra access-token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference) · [Delegated and application permissions](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/app-integration/application-delegated-permission-access-tokens-identity-platform)
 
 ### Okta
 

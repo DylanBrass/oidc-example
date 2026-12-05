@@ -1,6 +1,6 @@
 @startuml
 participant "Customer feature / API Playground" as SPA
-participant "JWT validation and permission policy" as Policy
+participant "JWT validation, purpose check\nand permission policy" as Policy
 participant "MessageController" as Controller
 participant "MessageService" as Service
 SPA -> Policy : GET /api/messages/protected/customer
