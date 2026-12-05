@@ -1,10 +1,10 @@
 # OAuth 2.0 and OpenID Connect reference
 
-Three TypeScript SPAs and two REST APIs demonstrate hosted sign-in, Authorization Code with S256 PKCE, and permission-based authorization. The reference targets an Auth0 custom API and uses one signed JWT access-token contract. Deployments with separate identity endpoint hosts can add exact HTTPS browser connection origins with `OIDC_ENDPOINT_ORIGINS`. Local fixtures exercise that contract. Consult the provider guides before deploying to a live tenant.
+Three TypeScript SPAs and two REST APIs demonstrate hosted sign-in, Authorization Code with S256 PKCE, and permission-based authorization. The shipped policy targets a dedicated API audience, as used by an Auth0 custom API. A dedicated Authentik deployment can use the documented one-method backend adaptation. Deployments with separate identity endpoint hosts can add exact HTTPS browser connection origins with `OIDC_ENDPOINT_ORIGINS`. Local signed fixtures exercise both contracts. Start with the [Auth0 and Authentik connection guide](docs/testing-auth0-and-authentik.md) to set up the provider, choose the backend policy and verify sign-in and API access.
 
 ```sh
 cp .env.example .env
-# Set your provider values in .env.
+# Set provider values in .env and apply the Authentik method only if using that setup.
 docker compose up --build
 ```
 
@@ -19,14 +19,25 @@ The API Playground sends real requests. Try Public, Protected, Customer and Admi
 
 ## Add a permission-protected feature
 
-For a Reports page with `read:reports`, register that action with the provider and issue it in the access-token permissions array. Extend the permission types for the frontend API registry and the UI independently.
+Suppose Reports requires `read:reports`. Register it with the provider and grant it only to authorized users. Add `READ_REPORTS: "read:reports"` to the `Permission` object in [Angular](frontends/angular/src/app/core/auth/permissions.ts), [Vue](frontends/vue/src/auth/permissions.ts), or [React](frontends/react/src/auth/permissions.ts). The type union updates automatically. Add the feature's GET operation to the API registry with `method: HttpMethod.GET`, `auth: true`, and the required permission as Playground metadata.
 
-| Application | Change |
+| SPA | Register the route | Show the menu link |
+|---|---|---|
+| Angular | In [app.routes.ts](frontends/angular/src/app/app.routes.ts), set `canActivate: [requireAccess(Permission.READ_REPORTS)]` on the Reports route. Follow the Customer loader for the page's external template. | Add `["/reports", "Reports", Permission.READ_REPORTS]` to [navigation.ts](frontends/angular/src/app/core/navigation.ts). The shell filters through `auth.hasPermission`. |
+| Vue | In [router.ts](frontends/vue/src/router.ts), add the Reports component with `meta: { requiresAuth: true, permission: Permission.READ_REPORTS }`. | Add the link and permission to [navigation.ts](frontends/vue/src/navigation.ts). The shell checks `useSession().hasPermission`. |
+| React | In [App.tsx](frontends/react/src/App.tsx), use `<RequireAccess permission={Permission.READ_REPORTS}><ReportsPage /></RequireAccess>`. | Add the link and permission to [navigation.ts](frontends/react/src/navigation.ts). The header uses the active SDK user and the same `can` predicate as the guard. |
+
+The page selects its own requests. Copy the Customer example for your framework and use the Reports endpoint as the protected operation. For a page control, call the same permission helper that filters links.
+
+| Framework and example | In the page |
 |---|---|
-| Angular | Add a route in [app.routes.ts](frontends/angular/src/app/app.routes.ts) with `canActivate: [requirePermission("read:reports")]` and `data: { protected: true, permission: "read:reports" }` for session changes. |
-| Vue | Add a route in [router.ts](frontends/vue/src/router.ts) with `meta: { requiresAuth: true, permission: "read:reports" }`. |
-| React | Wrap the page element in `<RequireAccess permission="read:reports">` in [App.tsx](frontends/react/src/App.tsx). |
-| Spring Boot | Add `GET /api/reports` to a controller and `.requestMatchers("/api/reports").hasAuthority("read:reports")` in [SecurityConfig](backends/spring-boot/src/main/java/example/oidc/configuration/SecurityConfig.java) before the authenticated default. |
-| ASP.NET Core | Register `options.AddPolicy("ReadReports", p => p.RequireClaim("permissions", "read:reports"))` in [Program.cs](backends/aspnet-core/src/Program.cs). Add the controller action with `[HttpGet("/api/reports")]` and `[Authorize(Policy = "ReadReports")]`. |
+| [Angular Customer](frontends/angular/src/app/features/customer/customer.component.ts) | Inject `ApiService` and call `toSignal(api.execute(endpoints.reports))` and `toSignal(api.execute(endpoints.public))` separately. Use `inject(AuthService).hasPermission(Permission.READ_REPORTS)` in a computed value or a template condition via the service reference. |
+| [Vue Customer](frontends/vue/src/features/CustomerPage.vue) | Call `useMessage(endpoints.reports)` and `useMessage(endpoints.public)` in `script setup`. Use `useSession().hasPermission(Permission.READ_REPORTS)` inside a computed value for a conditional control. |
+| [React Customer](frontends/react/src/features/CustomerPage.tsx) | Call `useResponse(endpoints.reports)` and `useResponse(endpoints.public)` in the component. Read the SDK user with `useSession()` and use `can(user, Permission.READ_REPORTS)` for a control. |
 
-Add a navigation link only for authorized sessions. Add the new API call to the appropriate endpoint registry if the page or Playground needs it. Test the route and the REST endpoint independently with an absent bearer, a valid bearer without the action, and a bearer with the action. The backend makes the authorization decision.
+Routes choose pages and feature pages choose what data to load. The menu and guard can name the same permission because they share a single session and permission reader. Menu visibility and route protection improve the user experience. The server makes the authorization decision independently.
+
+- **Spring Boot**. Add the GET action in the Presentation Layer and insert `.requestMatchers("/api/reports").hasAuthority("read:reports")` before the authenticated default in [SecurityConfig.java](backends/spring-boot/src/main/java/example/oidc/configuration/SecurityConfig.java).
+- **ASP.NET Core**. Register `options.AddPolicy("ReadReports", p => p.RequireClaim("permissions", "read:reports"))` in [Program.cs](backends/aspnet-core/src/Program.cs) and add `[HttpGet("/api/reports")]` and `[Authorize(Policy = "ReadReports")]` to the action.
+
+Test a direct URL and the real API with no token, a valid token lacking the permission, and a valid token holding it. On access-token expiry Angular clears the session and opens Sign In, including from public pages. Vue and React re-evaluate the current protected page. The HTTP vocabulary currently exposes GET. To add a write operation, add its verb and implement its body, media type, validation, and independent authorization in the client and API.

@@ -8,13 +8,14 @@ import http.client
 import os
 import secrets
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from rest_matrix import AUTH0, OTHER_KEY, ROOT, SIGNING_KEYS, SPA, IdentityFixture, available_port, backend, companion, identity, token
+from rest_matrix import AUTH0, AUTHENTIK, OTHER_KEY, ROOT, SIGNING_KEYS, SPA, IdentityFixture, available_port, backend, companion, identity, token
 
 
 class BrowserIdentityFixture(IdentityFixture):
@@ -202,7 +203,7 @@ def nginx(app, backend_port, fixture):
                     proxy.wait(timeout=10)
 
 
-def run():
+def run(provider=AUTH0):
     with identity(BrowserIdentityFixture) as (fixture, certificate, trust), \
             companion(fixture, BrowserIdentityFixture) as split, \
             companion(fixture, BrowserIdentityFixture) as unapproved:
@@ -216,7 +217,7 @@ def run():
         unapproved.spa_origin = origin
         unapproved.received_redirect = False
         for server in (fixture, split):
-            server.provider = AUTH0
+            server.provider = provider
             server.issuer_origin = issuer
             server.endpoint_origin = endpoint
             server.spa_origin = origin
@@ -227,10 +228,10 @@ def run():
         for app in apps:
             build_frontend(app, fixture)
         for framework in ("Spring Boot", "ASP.NET Core"):
-            with backend(framework, AUTH0, fixture, certificate, trust) as (backend_port, _):
+            with backend(framework, provider, fixture, certificate, trust) as (backend_port, _):
                 for app in apps:
                     with nginx(app, backend_port, fixture):
-                        arguments = ["node", str(script), origin, pin, f"{issuer},{endpoint}"]
+                        arguments = ["node", str(script), origin, pin, f"{issuer},{endpoint}", app]
                         subprocess.run(arguments + (["--negative"] if framework == "Spring Boot" else []), check=True)
                         if framework == "Spring Boot":
                             for attribute in ("insecure_authorization", "mismatched_issuer"):
@@ -244,4 +245,4 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    run(AUTHENTIK if sys.argv[1:] == ["--authentik"] else AUTH0)

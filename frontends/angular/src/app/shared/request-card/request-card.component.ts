@@ -11,7 +11,7 @@ import { finalize } from "rxjs";
 import { ApiService } from "../../core/api/api.service";
 import type { Endpoint } from "../../core/api/endpoints";
 import type { ApiResult } from "../../core/api/client";
-import { SessionService } from "../../core/auth/session.service";
+import { AuthService } from "../../core/auth/auth.service";
 import { ResultPanel } from "../result-panel/result-panel.component";
 
 @Component({
@@ -23,12 +23,13 @@ export class RequestCard {
   readonly endpoint = input.required<Endpoint>();
   readonly omit = input(false);
   private readonly api = inject(ApiService);
-  private readonly session = inject(SessionService);
+  private readonly session = inject(AuthService);
   private readonly destroy = inject(DestroyRef);
   protected readonly pending = signal(false);
   protected readonly result = signal<ApiResult | null>(null);
   protected readonly willAttach = computed(
-    () => this.endpoint().auth && !this.omit() && !!this.session.token(),
+    () =>
+      this.endpoint().auth && !this.omit() && !!this.session.getAccessToken(),
   );
 
   protected execute() {

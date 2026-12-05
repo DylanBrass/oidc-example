@@ -1,6 +1,6 @@
 import { JsonPipe } from "@angular/common";
 import { Component, computed, inject } from "@angular/core";
-import { SessionService } from "../../core/auth/session.service";
+import { AuthService } from "../../core/auth/auth.service";
 import { profile, tokenExplanation } from "../../core/auth/token";
 
 @Component({
@@ -8,7 +8,7 @@ import { profile, tokenExplanation } from "../../core/auth/token";
   templateUrl: "./profile.component.html",
 })
 export class ProfilePage {
-  private readonly session = inject(SessionService);
+  private readonly session = inject(AuthService);
   protected readonly explanation = tokenExplanation;
   protected readonly identity = computed(() => {
     const user = this.session.user();

@@ -29,73 +29,68 @@ export function hasRole(user: User | null | undefined, role: AppRole): boolean {
 }
 ```
 
-Replace the profile's `permissions` projection with the exact known roles checked by `hasRole`, update its label and keep its other SDK profile data. Remove the permission import once unused. In each `api/endpoints.ts` change only the explanatory Playground field from `permission` to `role`; update consumers that display the field. Keep it independent from UI routing.
+Replace the `Permission` object in each SPA's auth-layer `permissions.ts` with an application role vocabulary, or use the `AppRole` union above. Replace the profile's `permissions` projection with the exact known roles checked by `hasRole`, update its label and keep its other SDK profile data. Remove the permission import once unused. In each `api/endpoints.ts` change only the explanatory Playground field from `permission` to `role`; update consumers that display the field. Keep it independent from UI routing.
 
 ### Angular
 
-Change [access.guard.ts](../frontends/angular/src/app/core/auth/access.guard.ts) from `requireAccess(permission?: Permission)` to a role guard. Retain the same internal redirect on anonymous navigation and access denied display. Replace the call to `session.allows(permission)` with the extractor and export the new role factory.
+In [AuthService](../frontends/angular/src/app/core/auth/auth.service.ts), replace `hasPermission` with a role query, and update `checkAccess` to accept the role. Import the `AppRole` and `hasRole` from the extractor above. Keep the service's restoration and expiry behavior.
 
 ```ts
-import { hasRole, type AppRole } from "./token";
-
-// Keep existing Angular DI, Router and SessionService imports.
-function requireAccess(role?: AppRole): CanActivateFn {
-  return (_route, state) => {
-    const { user } = inject(SessionService);
-    const router = inject(Router);
-    if (!user()) {
-      return router.createUrlTree(["/signin"], { queryParams: { return: state.url } });
-    }
-    return !role || hasRole(user(), role) || router.createUrlTree(["/forbidden"]);
-  };
+hasRole(role: AppRole) {
+  return hasRole(this.user(), role);
 }
 
-export const requireAuth = requireAccess();
-export const requireRole = (role: AppRole) => requireAccess(role);
+checkAccess(role?: AppRole): AccessDecision {
+  if (!this.getAccessToken()) return "signin";
+  return role && !this.hasRole(role) ? "forbidden" : "allowed";
+}
 ```
 
-In [app.routes.ts](../frontends/angular/src/app/app.routes.ts) change both the guard and route data. Keep the existing loader and endpoint prop. The shell rechecks route data on session change.
+In [access.guard.ts](../frontends/angular/src/app/core/auth/access.guard.ts), change the parameter to `role?: AppRole` and call `auth.checkAccess(role)`. Keep the existing redirect cases. In [app.routes.ts](../frontends/angular/src/app/app.routes.ts), change the two guard calls and retain each component loader.
 
 ```ts
-// Before: canActivate: [requirePermission("read:customer")]
-{ path: "customer", data: { endpoint: endpoints.customer, protected: true, role: "Customer" },
-  canActivate: [requireRole("Customer")], loadComponent: message },
-{ path: "admin", data: { endpoint: endpoints.admin, protected: true, role: "Administrator" },
-  canActivate: [requireRole("Administrator")], loadComponent: message },
+// Customer route. Before: requireAccess(Permission.READ_CUSTOMER)
+canActivate: [requireAccess("Customer")],
+// Admin route. Before: requireAccess(Permission.READ_ADMIN_MESSAGES)
+canActivate: [requireAccess("Administrator")],
 ```
 
-In [shell.component.ts](../frontends/angular/src/app/layout/shell/shell.component.ts), replace `this.session.allows(requirement)` with `hasRole(this.session.user(), requirement)`, and use `data["role"]` and the same predicate for the active-route recheck. Replace the two permission navigation entries in [navigation.ts](../frontends/angular/src/app/core/navigation.ts) with `"Customer"` and `"Administrator"`. Existing external templates and styles can remain if the display labels already fit. Update the profile template to list roles.
+In [shell.component.ts](../frontends/angular/src/app/layout/shell/shell.component.ts), use `this.auth.hasRole(requirement)`. Replace the two menu permission values in [navigation.ts](../frontends/angular/src/app/core/navigation.ts) with `"Customer"` and `"Administrator"`. Keep the external templates and the shell's expiry handling.
 
 ### Vue
 
-In [session.ts](../frontends/vue/src/auth/session.ts), keep the SDK events and change `allows: (permission: Permission) => can(user.value, permission)` to `hasRole: (role: AppRole) => hasRole(user.value, role)`, importing both from `./token`. In [router.ts](../frontends/vue/src/router.ts), import the type and change `RouteMeta.permission?: Permission` to `role?: AppRole`. Keep the `requiresAuth` gate and pass `!to.meta.role || session.hasRole(to.meta.role)` into `accessRedirect`.
+In [session.ts](../frontends/vue/src/auth/session.ts), replace `hasPermission` with `hasRole: (role: AppRole) => hasRole(user.value, role)`. In [router.ts](../frontends/vue/src/router.ts) change `RouteMeta.permission?: Permission` to `role?: AppRole`. Update the session's `checkAccess(role?: AppRole)` to call the role reader. Keep the pre-navigation check and use `session.checkAccess(to.meta.role)`. Retain the feature loaders.
 
 ```ts
-// Before: meta: { requiresAuth: true, permission: "read:customer" }
-// Customer and Administrator route objects:
-{ path: "/customer", component: message, props: { endpoint: endpoints.customer },
-  meta: { requiresAuth: true, role: "Customer" } },
-{ path: "/admin", component: message, props: { endpoint: endpoints.admin },
-  meta: { requiresAuth: true, role: "Administrator" } },
+{
+  path: "/customer",
+  component: () => import("./features/CustomerPage.vue"),
+  meta: { requiresAuth: true, role: "Customer" },
+},
+{
+  path: "/admin",
+  component: () => import("./features/AdminPage.vue"),
+  meta: { requiresAuth: true, role: "Administrator" },
+},
 ```
 
-In [App.vue](../frontends/vue/src/App.vue), update `visibleLinks` and the active-route watcher to use `session.hasRole` and `route.meta.role`. Change the two protected entries in [navigation.ts](../frontends/vue/src/navigation.ts) to the corresponding role names.
+In [App.vue](../frontends/vue/src/App.vue), use `session.hasRole` in the menu filter and active-route watcher, and read `route.meta.role`. Change the corresponding entries in [navigation.ts](../frontends/vue/src/navigation.ts).
 
 ### React
 
-In [RequireAccess.tsx](../frontends/react/src/auth/RequireAccess.tsx), change `permission?: Permission` to `role?: AppRole`, use `role && !hasRole(user, role)` after the native `useAuth()` loading and session checks, and display the required role in the forbidden message. Keep the sign-in action and safe local path.
+In [RequireAccess.tsx](../frontends/react/src/auth/RequireAccess.tsx), change `permission?: Permission` to `role?: AppRole`, use `role && !hasRole(user, role)` after the native `useAuth()` checks, and display the required role in the forbidden message. Keep loading, safe sign-in and reactive session handling.
 
 ```tsx
-{/* Before: <RequireAccess permission="read:customer"> */}
+{/* Before: <RequireAccess permission={Permission.READ_CUSTOMER}> */}
 <Route path="customer" element={
-  <RequireAccess role="Customer"><MessagePage endpoint={endpoints.customer} /></RequireAccess>
+  <RequireAccess role="Customer"><CustomerPage /></RequireAccess>
 } />
 <Route path="admin" element={
-  <RequireAccess role="Administrator"><MessagePage endpoint={endpoints.admin} /></RequireAccess>
+  <RequireAccess role="Administrator"><AdminPage /></RequireAccess>
 } />
 ```
 
-In [App.tsx](../frontends/react/src/App.tsx), change the two route elements and the header filter to `hasRole(user, requirement)`. Update [navigation.ts](../frontends/react/src/navigation.ts) to the role names. Keep the existing `AuthProvider`, loading check and API request cancellation.
+In [App.tsx](../frontends/react/src/App.tsx), change the two route elements and use `hasRole(user, requirement)` in the header filter. Update [navigation.ts](../frontends/react/src/navigation.ts) to the role names. The feature pages keep their own requests.
 
 **Verify all three.** Open each direct URL while signed out and while the session restores. Check that the return path survives sign-in, and check links and forbidden states for both single-role accounts and the dual-role account. Send the same requests from Playground to ensure the API makes its own decision.
 

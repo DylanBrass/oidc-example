@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { HttpMethod } from "../api/http-method";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -61,7 +62,7 @@ it("rejects an external API destination before fetching it", async () => {
   vi.stubGlobal("fetch", fetchApi);
   await expect(
     apiRequest(
-      { method: "GET", path: "/api/../private", auth: true },
+      { method: HttpMethod.GET, path: "/api/../private", auth: true },
       "fixture-token",
     ),
   ).rejects.toThrow("Untrusted");

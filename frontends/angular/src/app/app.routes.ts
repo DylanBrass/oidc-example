@@ -1,11 +1,6 @@
 import type { Routes } from "@angular/router";
-import { endpoints } from "./core/api/endpoints";
-import { requireAuth, requirePermission } from "./core/auth/access.guard";
-
-const message = () =>
-  import("./features/message/message.component").then(
-    ({ MessagePage }) => MessagePage,
-  );
+import { requireAccess } from "./core/auth/access.guard";
+import { Permission } from "./core/auth/permissions";
 
 export const routes: Routes = [
   {
@@ -17,40 +12,39 @@ export const routes: Routes = [
   },
   {
     path: "public",
-    data: { endpoint: endpoints.public },
-    loadComponent: message,
+    loadComponent: () =>
+      import("./features/public/public.component").then(
+        (module) => module.PublicPage,
+      ),
   },
   {
     path: "protected",
-    data: { endpoint: endpoints.protected, protected: true },
-    canActivate: [requireAuth],
-    loadComponent: message,
+    canActivate: [requireAccess()],
+    loadComponent: () =>
+      import("./features/protected/protected.component").then(
+        (module) => module.ProtectedPage,
+      ),
   },
   // UI guards complement backend authorization. See docs/adapting-identity-providers.md.
   {
     path: "customer",
-    data: {
-      endpoint: endpoints.customer,
-      protected: true,
-      permission: "read:customer",
-    },
-    canActivate: [requirePermission("read:customer")],
-    loadComponent: message,
+    canActivate: [requireAccess(Permission.READ_CUSTOMER)],
+    loadComponent: () =>
+      import("./features/customer/customer.component").then(
+        (module) => module.CustomerPage,
+      ),
   },
   {
     path: "admin",
-    data: {
-      endpoint: endpoints.admin,
-      protected: true,
-      permission: "read:admin-messages",
-    },
-    canActivate: [requirePermission("read:admin-messages")],
-    loadComponent: message,
+    canActivate: [requireAccess(Permission.READ_ADMIN_MESSAGES)],
+    loadComponent: () =>
+      import("./features/admin/admin.component").then(
+        (module) => module.AdminPage,
+      ),
   },
   {
     path: "profile",
-    data: { protected: true },
-    canActivate: [requireAuth],
+    canActivate: [requireAccess()],
     loadComponent: () =>
       import("./features/profile/profile.component").then(
         (module) => module.ProfilePage,

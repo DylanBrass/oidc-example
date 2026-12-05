@@ -3,9 +3,9 @@
 skinparam componentStyle uml2
 actor Presenter
 component "Selected SPA" as SPA {
-  component "Angular\ncore, features, layout, shared" as Angular
-  component "Vue\nSFCs, router, composables" as Vue
-  component "React\nTSX, router, AuthProvider" as React
+  component "Angular\nAuthService, guards, feature pages" as Angular
+  component "Vue\nRouter meta, session, feature SFCs" as Vue
+  component "React\nRequireAccess, AuthProvider, feature TSX" as React
 }
 component "Nginx\nSPA host and API proxy" as Proxy
 component "Spring Boot or ASP.NET Core\nREST resource server" as API

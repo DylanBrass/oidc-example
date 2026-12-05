@@ -1,31 +1,21 @@
-import {
-  computed,
-  onScopeDispose,
-  shallowRef,
-  watch,
-  type MaybeRefOrGetter,
-  toValue,
-} from "vue";
+import { computed, onScopeDispose, shallowRef, watch } from "vue";
 import { useSession } from "../auth/session";
-import { bearer } from "../auth/token";
 import { apiRequest, type ApiResult } from "./client";
 import type { Endpoint } from "./endpoints";
 
 export function useMessage(
-  endpoint: MaybeRefOrGetter<Pick<Endpoint, "auth" | "method" | "path">>,
+  endpoint: Pick<Endpoint, "auth" | "method" | "path">,
 ) {
-  const { user } = useSession();
-  const token = computed(() =>
-    toValue(endpoint).auth ? bearer(user.value) : undefined,
-  );
+  const { getAccessToken } = useSession();
+  const token = computed(() => (endpoint.auth ? getAccessToken() : undefined));
   const result = shallowRef<ApiResult | null>(null);
   watch(
-    [() => toValue(endpoint), token],
-    ([request, accessToken], _, onCleanup) => {
+    token,
+    (accessToken, _, onCleanup) => {
       const controller = new AbortController();
       onCleanup(() => controller.abort());
       result.value = null;
-      void apiRequest(request, accessToken, controller.signal)
+      void apiRequest(endpoint, accessToken, controller.signal)
         .then((response) => {
           if (!controller.signal.aborted) result.value = response;
         })
@@ -39,10 +29,8 @@ export function useMessage(
 }
 
 export function useExecute(endpoint: Endpoint, omit: () => boolean) {
-  const { user } = useSession();
-  const token = computed(() =>
-    endpoint.auth && !omit() ? bearer(user.value) : undefined,
-  );
+  const { getAccessToken } = useSession();
+  const token = () => (endpoint.auth && !omit() ? getAccessToken() : undefined);
   const pending = shallowRef(false);
   const result = shallowRef<ApiResult | null>(null);
   let request: AbortController | undefined;
@@ -54,11 +42,7 @@ export function useExecute(endpoint: Endpoint, omit: () => boolean) {
     const controller = new AbortController();
     request = controller;
     try {
-      const response = await apiRequest(
-        endpoint,
-        token.value,
-        controller.signal,
-      );
+      const response = await apiRequest(endpoint, token(), controller.signal);
       if (!controller.signal.aborted) result.value = response;
     } catch (error) {
       if (!controller.signal.aborted) throw error;
@@ -71,7 +55,7 @@ export function useExecute(endpoint: Endpoint, omit: () => boolean) {
   return {
     result,
     pending,
-    willAttach: computed(() => !!token.value),
+    willAttach: computed(() => !!token()),
     execute,
   };
 }

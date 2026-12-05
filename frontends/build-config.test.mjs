@@ -23,6 +23,7 @@ test("rejects unsafe issuer, origin and audience settings", () => {
     { OIDC_ISSUER: "http://issuer.example.test" },
     { OIDC_ISSUER: "https://issuer.example.test/pool\nadd_header" },
     { APP_PUBLIC_URL: "https://identity.example.invalid" },
+    { OIDC_AUDIENCE: "   " },
     { OIDC_ENDPOINT_ORIGINS: "https://*.example.test" },
     { OIDC_ENDPOINT_ORIGINS: "http://keys.example.test" },
     { OIDC_ENDPOINT_ORIGINS: "https://keys.example.test/path" },
@@ -36,11 +37,10 @@ test("rejects unsafe issuer, origin and audience settings", () => {
   }
 });
 
-test("allows a shared client ID and audience", () => {
+test("allows the same public client ID and audience", () => {
   const { env } = readPublicConfig({
     OIDC_CLIENT_ID: "demo-spa",
     OIDC_AUDIENCE: "demo-spa",
   });
-
-  assert.equal(env.OIDC_AUDIENCE, env.OIDC_CLIENT_ID);
+  assert.equal(env.OIDC_CLIENT_ID, env.OIDC_AUDIENCE);
 });

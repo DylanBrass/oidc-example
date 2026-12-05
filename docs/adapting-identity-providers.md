@@ -1,12 +1,12 @@
 # Adapt the applications to an identity provider
 
-The reference configuration targets Auth0 with a custom API, RS256, and RBAC permissions in the access token. Local signed fixtures exercise this contract. A live tenant sign-in has not been verified. Standard OIDC discovery and sign-in can work even when the provider's access-token format, API audience, permission claims, or logout require changes. RFC 9068 is optional. This API accepts signed JWTs, so opaque tokens and introspection are outside the example.
+The reference configuration targets Auth0 with a custom API, RS256, and RBAC permissions in the access token. Local signed fixtures exercise the shipped policy and the documented alternate backend methods. For the owner’s live observations and their limits, see the [Auth0 and Authentik connection guide](testing-auth0-and-authentik.md). Standard OIDC discovery and sign-in can work even when the provider's access-token format, API audience, permission claims, or logout require changes. RFC 9068 is optional. This API accepts signed JWTs, so opaque tokens and introspection are outside the example.
 
 A **role** groups users or capabilities. A **permission** grants an application action, such as `read:customer`. An **OAuth scope** describes delegated access requested by a client and granted by an authorization server. A client asking for a scope does not automatically give a user an application permission. Keep the existing permission checks when switching providers. See [provider-side setup](configuring-provider-permissions.md) to issue the expected claim or [direct role checks](using-role-based-authorization.md) if the client's policy requires them.
 
 ## 1. Select the deployment and inspect what it issues
 
-Sign out of the old provider. Choose the applications, then copy the root template and set the new public values. The issuer must match discovery exactly, including any trailing slash. The API audience must be dedicated to the API and distinct from every OIDC client identifier in the issuer's trust domain.
+Sign out of the old provider. Choose the applications, then copy the root template and set the new public values. The issuer must match discovery exactly, including any trailing slash. For the shipped token-purpose policy, reserve a dedicated API audience distinct from OIDC client identifiers in the issuer's trust domain. Equal configured values are valid, but a shared-audience token receives 401 with the shipped policy.
 
 ```dotenv
 FRONTEND=angular
@@ -159,8 +159,7 @@ lifetime.setAllowEmptyExpiryClaim(false);
 decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
     new JwtIssuerValidator(issuer), new JwtAudienceValidator(jwt.getAudiences().getFirst()), lifetime,
     new JwtClaimValidator<>("sub", value -> value instanceof String subject && !subject.isBlank()),
-    new JwtClaimValidator<List<String>>(
-        "aud", audiences -> audiences != null && !audiences.contains(clientId))));
+    accessTokenValidator(clientId)));
 ```
 
 In .NET the equivalent lifetime and algorithm settings are part of the existing JWT Bearer options. Keep the exact issuer validator, type filter and trusted backchannel configured alongside them.
@@ -181,7 +180,9 @@ ValidAlgorithms = ["RS256"],
 ClockSkew = TimeSpan.FromSeconds(30)
 ```
 
-**When.** If a provider requires another mutually exclusive token-purpose rule, append it to these existing checks. Do not overwrite the standard validators. A provider issuing only client-audience JWTs needs a separately established API binding and documented purpose discriminator. If you cannot establish both, stop the JWT-only integration. The Cognito recipe below provides a concrete additional predicate.
+The dedicated-audience rule lives in `JwtConfiguration.accessTokenValidator(String)` and `JwtPolicy.IsAccessToken(JsonWebToken, JsonElement, string)`. Equal audience and client ID are valid configuration values. A token carrying the shared value fails the shipped policy with 401 even when sign-in succeeds. Replace only the relevant method when the issuer can guarantee a different mutually exclusive contract. The [connection guide](testing-auth0-and-authentik.md#authentik-2025102-with-a-dedicated-shared-audience-contract) contains both complete before/after methods and how to restore the defaults.
+
+**When.** If a provider requires another mutually exclusive token-purpose rule, adapt that method and retain the native validation chain. Do not overwrite the standard validators. A provider issuing only client-audience JWTs needs a separately established API binding and documented purpose discriminator. If you cannot establish both, stop the JWT-only integration. The Cognito recipe below provides a concrete additional predicate.
 
 ## 5. Adapt trusted endpoints, algorithms, and logout
 
@@ -201,7 +202,7 @@ If the provider publishes a stable, deployment-controlled HTTPS key URL, Spring 
 
 Change RS256 only for a documented, supported asymmetric signing algorithm. Edit `spring.security.oauth2.resourceserver.jwt.jws-algorithms` in Spring, `ValidAlgorithms` in .NET, the header check in [Angular's protocol extension](../frontends/angular/src/app/core/auth/oidc.ts), and the `jwtVerify` algorithms in [Vue](../frontends/vue/src/auth/oidc.ts) and [React](../frontends/react/src/auth/oidc.ts). Adjust the ID and access token lists independently when the provider uses different signing policies. Verify acceptance of the new approved signature and rejection of an unapproved algorithm, including unsigned JWTs.
 
-Standard logout uses Angular's [getEndSessionUrl/logoffLocal](../frontends/angular/src/app/core/auth/session.service.ts) and `signoutRedirect` after local `removeUser()` in Vue and React. If an endpoint is unavailable, local session removal can still succeed. Check the browser actually reaches the trusted endpoint and the next fresh authorization request behaves as expected. An upstream federated session may survive. The reference reads UserInfo from discovery. If a provider supplies the needed profile only in the ID token, use `autoUserInfo: false` in the Angular configuration and `loadUserInfo: false` in Vue and React. Keep new ID-token validation and verify the displayed subject and profile on a fresh session. Cognito needs the localized URL change below.
+Standard logout uses Angular's [getEndSessionUrl/logoffLocal](../frontends/angular/src/app/core/auth/auth.service.ts) and `signoutRedirect` after local `removeUser()` in Vue and React. If an endpoint is unavailable, local session removal can still succeed. Check the browser actually reaches the trusted endpoint and the next fresh authorization request behaves as expected. An upstream federated session may survive. The reference reads UserInfo from discovery. If a provider supplies the needed profile only in the ID token, use `autoUserInfo: false` in the Angular configuration and `loadUserInfo: false` in Vue and React. Keep new ID-token validation and verify the displayed subject and profile on a fresh session. Cognito needs the localized URL change below.
 
 ## 6. Rebuild and verify
 
@@ -228,11 +229,11 @@ Also test the corresponding direct routes and navigation links. Give the API an 
 | API returns 403 | Exact claim spelling, all-string array, exact permission values and current assignment |
 | Logout appears ineffective | Local session cleared, discovered end-session endpoint and redirect registration, upstream federation |
 
-To add a permission-protected feature, follow the explicit customer and admin guards in [Angular app.routes](../frontends/angular/src/app/app.routes.ts), the `requiresAuth` and `permission` metadata in [Vue Router](../frontends/vue/src/router.ts), or the `RequireAccess` prop in [React App](../frontends/react/src/App.tsx). Add the API call to the respective endpoint registry only if needed for the page or Playground. Update the route/navigation policy separately. Add a controller method and its `hasAuthority` rule in Spring or a named `RequireClaim` policy and `[Authorize(Policy = "...")]` in .NET.
+To add a permission-protected feature, follow the explicit customer and admin guards in [Angular app.routes](../frontends/angular/src/app/app.routes.ts), the `requiresAuth` and `permission` metadata in [Vue Router](../frontends/vue/src/router.ts), or the `RequireAccess` prop in [React App](../frontends/react/src/App.tsx). Add the API operation to its registry and call it from the feature. Keep route and navigation policy separate from HTTP operations. Add a controller method and its `hasAuthority` rule in Spring or a named `RequireClaim` policy and `[Authorize(Policy = "...")]` in .NET.
 
 ## Provider recipes
 
-These source alternatives are documented against the linked APIs. They have not been executed against live providers. The local fixtures test the shipped reference policy. Apply only the amendments warranted by the selected token contract.
+These source alternatives are documented against the linked APIs. They have not been executed against live providers. The local fixtures test the shipped reference policy and the documented Authentik method replacements in isolation. Apply only the amendments warranted by the selected token contract.
 
 ### Auth0
 
@@ -244,11 +245,11 @@ These source alternatives are documented against the linked APIs. They have not 
 
 ### Authentik
 
-| Unchanged | .env | SPA source | API source | Prerequisites |
-|---|---|---|---|---|
-| PKCE and authorization rules | Per-app issuer, client, `openid profile email oidc_demo` | Remove Auth0 audience property if the documented flow does not use it | Keep permissions if issued, otherwise apply the explicit groups example | Establish a dedicated API binding and issuer guarantees first |
+| Unchanged | .env | SPA source | Backend source |
+|---|---|---|---|
+| PKCE, JWT validation, and strict permissions array | Dedicated per-provider issuer, public client ID as the audience, scopes `openid profile email oidc_demo` | Keep the existing `audience` parameter and permission reader for this setup | Replace the single token-purpose method in the chosen backend |
 
-The earlier integration used the public client ID as both audiences and checked access serializer fields. In Authentik 2026.11.0, `IDToken.new` sets the client ID as the audience. The normal JWT access-token model reuses that claims machinery. Scope mappings and Preview cannot establish the deployed access-token binding. Typical client-audience Authentik tokens are outside this baseline. Do not change `OIDC_AUDIENCE` to the SPA client ID, or rely on `uid`, `scope`, and `azp` as universal discriminators. A tested deployment with documented distinct resource binding may keep both backend policies. If it also requires a purpose marker, compose that version-specific predicate in Spring `validators` and .NET `OnTokenValidated`. If no such contract exists for your flow, the JWT-only adaptation is incomplete. Obtain actual access and ID tokens and compare them before proceeding. [Authentik token models](https://github.com/goauthentik/authentik/blob/version/2026.11.0/authentik/providers/oauth2/models.py) · [ID token source](https://github.com/goauthentik/authentik/blob/version/2026.11.0/authentik/providers/oauth2/id_token.py) · [Mapping documentation](https://docs.goauthentik.io/add-secure-apps/providers/property-mappings/) · [Token exchange](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/token_exchange/)
+In the setup observed on Authentik 2025.10.2, the JWT access-token serializer adds `azp`, `uid`, and `scope` to a token whose audience is the provider's client ID. Both token kinds may contain nonce and mapped permissions. Use the [connection guide](testing-auth0-and-authentik.md#authentik-2025102-with-a-dedicated-shared-audience-contract) to configure the provider, substitute the exact backend method, and test ID-token rejection. The method requires a singleton client audience, exact string `azp`, and nonblank string `uid` and `scope`. Apply it only to the dedicated application/API with controlled grants and mappings that reserve the complete discriminator for access tokens. Verify that resource binding and token purpose hold on the actual tenant and after upgrades. [Authentik 2025.10.2 token serializer](https://github.com/goauthentik/authentik/blob/version/2025.10.2/authentik/providers/oauth2/id_token.py) · [RFC 8725 §3.12](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.12)
 
 ### Amazon Cognito
 
@@ -258,16 +259,26 @@ The earlier integration used the public client ID as both audiences and checked 
 
 Use `OIDC_ISSUER=https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE` and `OIDC_AUDIENCE=https://api.example.com`. Request the required public API scopes by their full identifiers. Apply steps 2 and 5 for the documented hosted domain. `{"token_use":"access","client_id":"example-spa","aud":"https://api.example.com","cognito:groups":["demo-customers"]}` illustrates the distinction between client and resource. Keep `permissions` if the provider-side trigger emits it. Otherwise replace `groups` with `cognito:groups` in step 3, including the corresponding Java and C# claim lookup.
 
-In Spring add these validators to `DelegatingOAuth2TokenValidator` in `JwtConfiguration.decoder`. In .NET append the rejection clauses to the existing `OnTokenValidated` early rejection condition. Keep native resource audience validation active in both.
+Replace the return expression in the Spring `accessTokenValidator` method with the following. It retains the SPA audience exclusion and requires the provider's access purpose and client identity while native validation still checks the API audience.
 
 ```java
-new JwtClaimValidator<>("token_use", "access"::equals),
-new JwtClaimValidator<>("client_id", clientId::equals)
+return new DelegatingOAuth2TokenValidator<>(
+    new JwtClaimValidator<List<String>>(
+        "aud", audiences -> audiences != null && !audiences.contains(clientId)),
+    new JwtClaimValidator<Object>("token_use", "access"::equals),
+    new JwtClaimValidator<Object>("client_id", clientId::equals));
 ```
 
+In .NET replace the return expression in `IsAccessToken`. Check exact JSON types and keep the configured API audience validation in `Program.cs`.
+
 ```csharp
-|| !token.TryGetPayloadValue<string>("token_use", out var purpose) || purpose != "access"
-|| !token.TryGetPayloadValue<string>("client_id", out var client) || client != settings.ClientId
+return !token.Audiences.Contains(clientId, StringComparer.Ordinal) &&
+    claims.TryGetProperty("token_use", out var purpose) &&
+    purpose.ValueKind == JsonValueKind.String &&
+    purpose.GetString() == "access" &&
+    claims.TryGetProperty("client_id", out var client) &&
+    client.ValueKind == JsonValueKind.String &&
+    client.GetString() == clientId;
 ```
 
 Use a fixed hosted logout URL in place of the standard end-session lookup. In Angular set `destination = url.href` inside the existing `try` and keep its `finally` cleanup. In Vue/React replace the discovery/signout block after `await manager.removeUser()` with the same URL construction and `location.assign(url.href)`. Use `this.config` for the client ID and logout URL in the Angular service.
@@ -326,7 +337,7 @@ Keep the token validator when the issuer contract and supported header types mat
 |---|---|---|---|---|
 | Public client flow and endpoint policies | Tenant-specific v2 issuer, distinct API app ID as aud, scope `api://API-ID/demo.access` | Remove Auth0 request property | Rename flat `roles` when values match and require the approved delegated scope | Dedicated API registration issuing v2 delegated tokens |
 
-A delegated token may have `{"scp":"demo.access","roles":["read:customer"]}`. App role values are user entitlements in this configuration. Require the exact delegated scope in addition to native checks so app-only tokens fail. In Spring add `new JwtClaimValidator<>("scp", value -> value instanceof String scope && java.util.Arrays.asList(scope.split(" ")).contains("demo.access"))` to the decoder validators. In .NET append `|| !token.TryGetPayloadValue<string>("scp", out var scope) || !scope.Split(' ').Contains("demo.access", StringComparer.Ordinal)` to the rejection condition. Keep the tenant issuer and API app registration independent of the SPA and reject tokens for Microsoft Graph. If discovery legitimately has split origins, apply step 5. Test app-only JWT and ID-token rejection as well as missing scope. [Entra token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference) · [Delegated and application permissions](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/app-integration/application-delegated-permission-access-tokens-identity-platform)
+A delegated token may have `{"scp":"demo.access","roles":["read:customer"]}`. App role values are user entitlements in this configuration. Require the exact delegated scope in addition to native checks so app-only tokens fail. In Spring compose the shipped `accessTokenValidator` predicate with `new JwtClaimValidator<Object>("scp", value -> value instanceof String scope && List.of(scope.split(" ")).contains("demo.access"))` using a `DelegatingOAuth2TokenValidator<>`. In .NET append `&& claims.TryGetProperty("scp", out var scope) && scope.ValueKind == JsonValueKind.String && scope.GetString()!.Split(' ').Contains("demo.access", StringComparer.Ordinal)` to `IsAccessToken`'s return expression. Keep the tenant issuer and API app registration independent of the SPA and reject tokens for Microsoft Graph. If discovery legitimately has split origins, apply step 5. Test app-only JWT and ID-token rejection as well as missing scope. [Entra token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference) · [Delegated and application permissions](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/app-integration/application-delegated-permission-access-tokens-identity-platform)
 
 ### Okta
 

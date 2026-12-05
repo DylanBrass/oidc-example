@@ -12,7 +12,7 @@ import { provideRouter } from "@angular/router";
 import { routes } from "./app.routes";
 import { type PublicConfig, PUBLIC_CONFIG } from "./core/config";
 import { bearerInterceptor } from "./core/api/api.service";
-import { SessionService } from "./core/auth/session.service";
+import { AuthService } from "./core/auth/auth.service";
 import { ApplicationErrors } from "./shared/errors";
 
 @Injectable()
@@ -33,7 +33,7 @@ export function appConfig(config: PublicConfig): ApplicationConfig {
       ),
       provideAuth({ config: oidcSettings(config) }),
       provideRouter(routes),
-      provideAppInitializer(() => inject(SessionService).restore()),
+      provideAppInitializer(() => inject(AuthService).restore()),
     ],
   };
 }

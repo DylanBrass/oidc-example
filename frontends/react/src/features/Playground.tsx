@@ -16,7 +16,7 @@ export function RequestCard({
   const [result, setResult] = useState<ApiResult | null>(null);
   const [pending, setPending] = useState(false);
   const running = useRef<AbortController | null>(null);
-  const token = endpoint.auth && !omit ? bearer(user) : undefined;
+  const accessToken = () => (endpoint.auth && !omit ? bearer(user) : undefined);
   useEffect(() => () => running.current?.abort(), []);
 
   async function execute() {
@@ -25,7 +25,11 @@ export function RequestCard({
     running.current = request;
     setPending(true);
     try {
-      const response = await apiRequest(endpoint, token, request.signal);
+      const response = await apiRequest(
+        endpoint,
+        accessToken(),
+        request.signal,
+      );
       if (!request.signal.aborted) setResult(response);
     } catch (error) {
       if (!request.signal.aborted) throw error;
@@ -52,7 +56,7 @@ export function RequestCard({
           "Anonymous endpoint"
         )}
       </p>
-      <p>Bearer token will be {token ? "attached" : "omitted"}.</p>
+      <p>Bearer token will be {accessToken() ? "attached" : "omitted"}.</p>
       <div className="actions">
         <button
           type="button"

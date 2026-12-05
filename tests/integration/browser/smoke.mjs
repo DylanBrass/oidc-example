@@ -1,10 +1,21 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
-const [origin, pin, providerOrigins, suite] = process.argv.slice(2);
+const [origin, pin, providerOrigins, frontend, suite] = process.argv.slice(2);
 const browser = await chromium.launch({
   args: [`--ignore-certificate-errors-spki-list=${pin}`],
 });
+
+async function customerResults(page) {
+  const main = page.getByRole("main");
+  await main.getByText("HTTP 200", { exact: true }).nth(1).waitFor();
+  assert.match(
+    await main.innerText(),
+    /This is a customer message for demo-subject/,
+  );
+  assert.match(await main.innerText(), /This is a public message/);
+}
+
 async function smoke(browser) {
   const page = await browser.newPage();
   page.setDefaultTimeout(7000);
@@ -17,6 +28,12 @@ async function smoke(browser) {
   const run = async (article, status) => {
     await article.getByRole("button", { name: "Execute request" }).click();
     await article.getByText(`HTTP ${status}`, { exact: true }).waitFor();
+  };
+  const exercisePlayground = async (customerStatus, adminStatus) => {
+    await run(card("Public"), 200);
+    await run(card("Protected"), 200);
+    await run(card("Customer"), customerStatus);
+    await run(card("Administration"), adminStatus);
   };
   assert.equal((await page.request.get(origin + "/config.json")).status(), 404);
   await page.goto(origin + "/playground");
@@ -32,19 +49,32 @@ async function smoke(browser) {
   await run(card("Protected"), 401);
   await run(card("Customer"), 401);
   await run(card("Administration"), 401);
+  const customerHeaders = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      path === "/api/messages/public" ||
+      path === "/api/messages/protected/customer"
+    ) {
+      customerHeaders.push([path, "authorization" in request.headers()]);
+    }
+  });
   await page.goto(origin + "/customer?scenario=fixture");
   await page
     .getByRole("banner")
     .getByRole("button", { name: "Log in", exact: true })
     .click();
   await page.waitForURL("**/customer?scenario=fixture");
-  await main.getByText("HTTP 200", { exact: true }).waitFor();
-  assert.match(
-    await main.innerText(),
-    /This is a customer message for demo-subject/,
+  await customerResults(page);
+  assert.deepEqual(
+    new Map(customerHeaders),
+    new Map([
+      ["/api/messages/protected/customer", true],
+      ["/api/messages/public", false],
+    ]),
   );
   await page.reload();
-  await main.getByText("HTTP 200", { exact: true }).waitFor();
+  await customerResults(page);
   assert.equal(
     await navigation.getByRole("link", { name: "Administration" }).count(),
     0,
@@ -59,8 +89,7 @@ async function smoke(browser) {
     /eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\./,
   );
   await navigation.getByRole("link", { name: "API Playground" }).click();
-  await run(card("Customer"), 200);
-  await run(card("Administration"), 403);
+  await exercisePlayground(200, 403);
   const omit = main.getByRole("checkbox", { name: /without the bearer/ });
   await omit.check();
   await run(card("Protected"), 401);
@@ -85,8 +114,7 @@ async function smoke(browser) {
   await main.getByText("HTTP 200", { exact: true }).waitFor();
   assert.match(await main.innerText(), /This is an admin message/);
   await navigation.getByRole("link", { name: "API Playground" }).click();
-  await run(card("Administration"), 200);
-  await run(card("Customer"), 200);
+  await exercisePlayground(200, 200);
   await page.context().close();
 
   for (const [scenario, adminStatus] of [
@@ -128,6 +156,18 @@ async function smoke(browser) {
       else await page.getByRole("heading", { name: /Access denied/ }).waitFor();
       await page.goto(origin + "/protected");
       await page.getByText("HTTP 200", { exact: true }).waitFor();
+      await page.goto(origin + "/playground");
+      for (const [title, status] of [
+        ["Public", 200],
+        ["Protected", 200],
+        ["Customer", 403],
+        ["Administration", adminStatus],
+      ]) {
+        const article = page.locator("article").filter({
+          has: page.getByRole("heading", { name: title, exact: true }),
+        });
+        await run(article, status);
+      }
     } finally {
       await context.close();
     }
@@ -190,7 +230,7 @@ async function verifySessionRestoration(browser) {
       .getByRole("main")
       .getByRole("button", { name: "Log in", exact: true })
       .click();
-    await page.getByText("HTTP 200", { exact: true }).waitFor();
+    await customerResults(page);
 
     const providerRequests = [];
     await context.route(
@@ -204,7 +244,7 @@ async function verifySessionRestoration(browser) {
     // Only the browser clock advances. The fixture and API keep their normal clocks.
     await page.clock.setFixedTime(new Date(now + 60_000));
     await page.reload();
-    await page.getByText("HTTP 200", { exact: true }).waitFor();
+    await customerResults(page);
 
     await page.clock.setFixedTime(new Date(now + 600_000));
     await page.reload();
@@ -213,6 +253,53 @@ async function verifySessionRestoration(browser) {
     assert.deepEqual(providerRequests, [], "restoration should work offline");
   } finally {
     await context.close();
+  }
+}
+
+async function verifyActiveExpiry(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.clock.install();
+    await page.goto(origin + "/customer");
+    await page
+      .getByRole("main")
+      .getByRole("button", { name: "Log in" })
+      .click();
+    await customerResults(page);
+    await page.clock.fastForward(310_000);
+    await page.getByRole("heading", { name: "Sign in required" }).waitFor();
+    assert.equal(await page.getByText("HTTP 200", { exact: true }).count(), 0);
+    await assertSignedOut(page);
+  } finally {
+    await page.context().close();
+  }
+}
+
+async function verifyPublicExpiry(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.clock.install();
+    await page.goto(origin + "/public");
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Log in" })
+      .click();
+    await page.waitForURL(origin + "/public");
+    await page.getByText("Signed in", { exact: true }).waitFor();
+    await page.clock.fastForward(310_000);
+    await page.getByText("Signed out", { exact: true }).waitFor();
+    if (frontend === "angular") {
+      await page.waitForURL((url) => url.pathname === "/signin");
+      await page.getByRole("heading", { name: "Sign in required" }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("return"), "/public");
+    } else {
+      assert.equal(new URL(page.url()).pathname, "/public");
+      await page
+        .getByRole("heading", { name: "Public", exact: true })
+        .waitFor();
+    }
+  } finally {
+    await page.context().close();
   }
 }
 
@@ -229,6 +316,8 @@ try {
     await page.close();
   } else {
     await smoke(browser);
+    await verifyActiveExpiry(browser);
+    await verifyPublicExpiry(browser);
     if (suite === "--negative") {
       for (const scenario of [
         "signature",

@@ -3,7 +3,7 @@ import { toSignal } from "@angular/core/rxjs-interop";
 import { ApiService } from "../../core/api/api.service";
 import { backendInfo } from "../../core/api/client";
 import { infoEndpoint } from "../../core/api/endpoints";
-import { SessionService } from "../../core/auth/session.service";
+import { AuthService } from "../../core/auth/auth.service";
 import { PUBLIC_CONFIG } from "../../core/config";
 
 @Component({
@@ -11,7 +11,7 @@ import { PUBLIC_CONFIG } from "../../core/config";
 })
 export class HomePage {
   protected readonly config = inject(PUBLIC_CONFIG);
-  protected readonly session = inject(SessionService);
+  protected readonly session = inject(AuthService);
   protected readonly response = toSignal(
     inject(ApiService).execute(infoEndpoint),
   );

@@ -12,8 +12,14 @@ internal static class JwtPolicy
     {
         OnTokenValidated = context =>
         {
-            if (context.SecurityToken is not JsonWebToken token ||
-                string.IsNullOrWhiteSpace(token.Subject))
+            if (context.SecurityToken is not JsonWebToken token || string.IsNullOrWhiteSpace(token.Subject))
+            {
+                context.Fail("Expected a user access token for this API.");
+                return Task.CompletedTask;
+            }
+
+            using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.EncodedPayload));
+            if (!IsAccessToken(token, payload.RootElement, settings.ClientId))
             {
                 context.Fail("Expected a user access token for this API.");
                 return Task.CompletedTask;
@@ -21,18 +27,6 @@ internal static class JwtPolicy
 
             // JWT Bearer projects string arrays and scalars to claims. Check shape before native policy evaluation.
             // To adapt the claim name, update this check and Program.cs. See docs/adapting-identity-providers.md.
-            using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.EncodedPayload));
-            var claims = payload.RootElement;
-
-            if (ReadString(claims, "azp") != settings.ClientId ||
-                string.IsNullOrWhiteSpace(ReadString(claims, "uid")) ||
-                !(ReadString(claims, "scope") ?? "")
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                    .Contains("oidc_demo", StringComparer.Ordinal))
-            {
-                context.Fail("Expected an Authentik access token.");
-                return Task.CompletedTask;
-            }
             var properties = payload.RootElement.EnumerateObject()
                 .Where(property => property.NameEquals("permissions")).ToArray();
             var valid = properties.Length == 1 && properties[0].Value.ValueKind == JsonValueKind.Array &&
@@ -53,12 +47,10 @@ internal static class JwtPolicy
         OnForbidden = context => ApiProblems.WriteAsync(context.HttpContext, 403)
     };
 
-    private static string? ReadString(
-        JsonElement claims, string name)
+    // The issuer must reserve the API audience for access tokens. Reject any token for the SPA.
+    // Raw claims are available for adaptations in docs/adapting-identity-providers.md.
+    private static bool IsAccessToken(JsonWebToken token, JsonElement claims, string clientId)
     {
-        return claims.TryGetProperty(name, out var value) &&
-               value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
+        return !token.Audiences.Contains(clientId, StringComparer.Ordinal);
     }
 }

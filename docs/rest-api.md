@@ -15,6 +15,8 @@ Use the route spellings shown in the table. Framework routing can handle capital
 
 Public GET and HEAD requests return 200 without a bearer or with a valid bearer. Both backends attempt to authenticate a supplied bearer. For an invalid bearer, Spring Security responds with 401 and ASP.NET Core still permits the public request as anonymous. On protected endpoints, missing or invalid credentials produce 401 and an authenticated identity without the required permission receives 403.
 
+The shipped token-purpose method requires a dedicated API audience and rejects any JWT whose audience also includes the SPA client ID. Equal values are allowed in configuration, but protected requests with that audience return 401 until a verified shared-audience policy is implemented. [Provider connection and token-purpose checks](testing-auth0-and-authentik.md)
+
 Errors use `application/problem+json` and the fields `type`, `title`, and `status`. Authentication failures also include `WWW-Authenticate: Bearer`.
 
 ```json

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
-import type { Permission } from "../api/endpoints";
+import type { Permission } from "./permissions";
 import { login } from "./session";
 import { useAuth } from "react-oidc-context";
 import { can } from "./token";
@@ -12,12 +12,12 @@ export function RequireAccess({
   permission?: Permission;
   children: ReactNode;
 }) {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, isAuthenticated } = useAuth();
   const location = useLocation();
   const [error, setError] = useState(false);
   const [working, setWorking] = useState(false);
   if (isLoading) return <p role="status">Restoring session…</p>;
-  if (user?.expired !== false)
+  if (!isAuthenticated || user?.expired !== false)
     return (
       <>
         <h1>Sign in required</h1>

@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
-import { endpoints, type Permission } from "./api/endpoints";
+import { Permission } from "./auth/permissions";
 import StatusPage from "./features/StatusPage.vue";
-import type { createSession } from "./auth/session";
+import type { AccessDecision, createSession } from "./auth/session";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -10,15 +10,10 @@ declare module "vue-router" {
   }
 }
 
-const message = () => import("./features/MessagePage.vue");
-
-export function accessRedirect(
-  authenticated: boolean,
-  permissionAllowed: boolean,
-  destination: string,
-) {
-  if (!authenticated) return { name: "signin", query: { return: destination } };
-  if (!permissionAllowed) return { name: "forbidden" };
+export function accessRedirect(decision: AccessDecision, destination: string) {
+  if (decision === "signin")
+    return { name: "signin", query: { return: destination } };
+  if (decision === "forbidden") return { name: "forbidden" };
   return undefined;
 }
 
@@ -29,27 +24,26 @@ export function demoRouter(session: ReturnType<typeof createSession>) {
       { path: "/", component: () => import("./features/HomePage.vue") },
       {
         path: "/public",
-        component: message,
-        props: { endpoint: endpoints.public },
+        component: () => import("./features/PublicPage.vue"),
       },
       {
         path: "/protected",
-        component: message,
-        props: { endpoint: endpoints.protected },
+        component: () => import("./features/ProtectedPage.vue"),
         meta: { requiresAuth: true },
       },
       // UI guards complement backend authorization. See docs/adapting-identity-providers.md.
       {
         path: "/customer",
-        component: message,
-        props: { endpoint: endpoints.customer },
-        meta: { requiresAuth: true, permission: "read:customer" },
+        component: () => import("./features/CustomerPage.vue"),
+        meta: { requiresAuth: true, permission: Permission.READ_CUSTOMER },
       },
       {
         path: "/admin",
-        component: message,
-        props: { endpoint: endpoints.admin },
-        meta: { requiresAuth: true, permission: "read:admin-messages" },
+        component: () => import("./features/AdminPage.vue"),
+        meta: {
+          requiresAuth: true,
+          permission: Permission.READ_ADMIN_MESSAGES,
+        },
       },
       {
         path: "/profile",
@@ -84,11 +78,7 @@ export function demoRouter(session: ReturnType<typeof createSession>) {
   });
   router.beforeEach((to) => {
     if (!to.meta.requiresAuth) return;
-    return accessRedirect(
-      !!session.user.value,
-      !to.meta.permission || session.allows(to.meta.permission),
-      to.fullPath,
-    );
+    return accessRedirect(session.checkAccess(to.meta.permission), to.fullPath);
   });
   return router;
 }

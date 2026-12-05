@@ -12,6 +12,7 @@ import os
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -46,7 +47,8 @@ class Provider:
     audience: str
 
 AUTH0 = Provider("Auth0-style fixture", "/", "https://oidc-demo-api")
-PROVIDERS = (AUTH0,)
+AUTHENTIK = Provider("Authentik-shaped fixture", "/application/o/demo/", SPA)
+PROVIDERS = (AUTH0, AUTHENTIK)
 
 class IdentityFixture(BaseHTTPRequestHandler):
     def log_message(self, *_args):
@@ -234,6 +236,8 @@ def token(origin, provider, permissions=(), kind="access", signer=None, algorith
         header.update(jku=key_url, x5u=key_url)
     if kind == "id":
         claims["aud"] = SPA
+    elif provider is AUTHENTIK:
+        claims.update(azp=SPA, uid="access-fixture", scope="openid custom_permissions")
     claims.update({key: value for key, value in overrides.items() if value is not None})
     for key, value in overrides.items():
         if value is None:
@@ -259,7 +263,7 @@ class RestMatrix(unittest.TestCase):
     def test_both_backends_and_access_contract(self):
         with identity() as (fixture, certificate, trust):
             for framework in ("Spring Boot", "ASP.NET Core"):
-                for provider in PROVIDERS:
+                for provider in (AUTH0,):
                     with self.subTest(framework=framework, provider=provider.name):
                         fixture.jwks_requested = False
                         with backend(framework, provider, fixture, certificate, trust) as (port, origin):
@@ -269,6 +273,49 @@ class RestMatrix(unittest.TestCase):
                             self.assertTrue(fixture.jwks_requested)
                             self.exercise(port, origin, framework, provider)
                             print(f"PASS {framework} / {provider.name}", flush=True)
+
+    def test_shared_audience_configuration_fails_closed_with_default_policy(self):
+        with identity() as (fixture, certificate, trust):
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                with self.subTest(framework=framework), backend(
+                    framework, AUTHENTIK, fixture, certificate, trust
+                ) as (port, origin):
+                    self.assert_response(call(port, "messages/public"), 200)
+                    access = token(origin, AUTHENTIK, ["read:customer"])
+                    self.assert_response(call(port, "messages/protected", access), 401)
+                    self.assert_response(call(port, "messages/protected/customer", access), 401)
+
+    def exercise_documented_adaptation(self):
+        with identity() as (fixture, certificate, trust):
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                with self.subTest(framework=framework), backend(
+                    framework, AUTHENTIK, fixture, certificate, trust
+                ) as (port, origin):
+                    self.exercise(port, origin, framework, AUTHENTIK)
+                    path = "messages/protected/customer"
+                    grants = ["read:customer"]
+                    self.assert_response(
+                        call(port, path, token(origin, AUTHENTIK, grants, scope="arbitrary")),
+                        200,
+                    )
+                    self.assert_response(
+                        call(port, path, token(origin, AUTHENTIK, grants, kind="id", nonce="fixture")),
+                        401,
+                    )
+                    for claim, invalid_values in (
+                        ("azp", (None, "", "different-client", [SPA], 1)),
+                        ("uid", (None, "", " \t", ["valid"], 1)),
+                        ("scope", (None, "", " \t", ["openid"], 1)),
+                    ):
+                        for value in invalid_values:
+                            with self.subTest(claim=claim, value=value):
+                                credential = token(origin, AUTHENTIK, grants, **{claim: value})
+                                self.assert_response(call(port, path, credential), 401)
+                    self.assert_response(
+                        call(port, path, token(origin, AUTHENTIK, grants, aud=[SPA, "extra"])),
+                        401,
+                    )
+                    print(f"PASS {framework} / documented shared-audience policy", flush=True)
 
     def test_discovery_origin_and_issuer(self):
         with identity() as (fixture, certificate, trust), companion(fixture, IdentityFixture) as keys, \
@@ -349,7 +396,6 @@ class RestMatrix(unittest.TestCase):
             for framework in ("Spring Boot", "ASP.NET Core"):
                 for key, value in (
                     ("OIDC_ISSUER", "http://issuer.example/"),
-                    ("OIDC_AUDIENCE", SPA),
                     ("OIDC_CLIENT_ID", ""),
                     ("OIDC_AUDIENCE", ""),
                 ):
@@ -398,7 +444,10 @@ class RestMatrix(unittest.TestCase):
         self.assert_response(get(protected, token(origin, provider, typ="at+jwt", client_id=SPA, jti="example")), 200)
         self.assert_response(get(protected, token(origin, provider, typ="application/at+jwt")), 200)
         self.assert_response(get(protected, token(origin, provider, typ=None)), 200)
-        self.assert_response(get(protected, token(origin, provider, aud=[provider.audience, origin + "/userinfo"])), 200)
+        self.assert_response(
+            get(protected, token(origin, provider, aud=[provider.audience, origin + "/userinfo"])),
+            401 if provider is AUTHENTIK else 200,
+        )
         for overrides in (
             {"permissions": None}, {"permissions": "read:customer"}, {"permissions": ["read:customer", 1]},
             {"permissions": {"value": "read:customer"}}, {"permissions": ["READ:CUSTOMER"]},
@@ -421,4 +470,7 @@ class RestMatrix(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--authentik"]:
+        unittest.main(argv=[sys.argv[0], "RestMatrix.exercise_documented_adaptation"])
+    else:
+        unittest.main()

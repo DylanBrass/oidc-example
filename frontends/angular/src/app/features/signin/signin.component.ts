@@ -1,14 +1,14 @@
 import { Component, inject, signal } from "@angular/core";
 import { ActivatedRoute } from "@angular/router";
 import { returnPath } from "../../core/auth/oidc";
-import { SessionService } from "../../core/auth/session.service";
+import { AuthService } from "../../core/auth/auth.service";
 
 @Component({
   templateUrl: "./signin.component.html",
 })
 export class SignInPage {
   private readonly route = inject(ActivatedRoute);
-  private readonly session = inject(SessionService);
+  private readonly session = inject(AuthService);
   protected readonly pending = signal(false);
   protected readonly failed = signal(false);
 

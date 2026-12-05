@@ -6,14 +6,17 @@ import com.nimbusds.jose.RemoteKeySourceException;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -24,7 +27,6 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
 import org.springframework.web.client.RestClient;
-import java.util.Arrays;
 
 @Configuration(proxyBeanMethods = false)
 class JwtConfiguration {
@@ -35,10 +37,10 @@ class JwtConfiguration {
     String issuer = jwt.getIssuerUri();
     URI issuerUri = URI.create(issuer);
     if (!https(issuerUri)
-            || issuerUri.getQuery() != null
-            || clientId.isBlank()
-            || jwt.getAudiences().size() != 1
-            || jwt.getAudiences().getFirst().isBlank())
+        || issuerUri.getQuery() != null
+        || clientId.isBlank()
+        || jwt.getAudiences().size() != 1
+        || jwt.getAudiences().getFirst().isBlank())
       throw new IllegalArgumentException("Invalid OIDC_ISSUER, OIDC_CLIENT_ID or OIDC_AUDIENCE");
 
     JwtDecoder lazy = new SupplierJwtDecoder(() -> decoder(jwt, clientId));
@@ -91,33 +93,21 @@ class JwtConfiguration {
     JwtTimestampValidator lifetime = new JwtTimestampValidator(Duration.ofSeconds(30));
     lifetime.setAllowEmptyExpiryClaim(false);
     decoder.setJwtValidator(
-            new DelegatingOAuth2TokenValidator<>(
-                    new JwtIssuerValidator(issuer),
-                    new JwtAudienceValidator(
-                            jwt.getAudiences().getFirst()),
-                    lifetime,
-                    new JwtClaimValidator<>(
-                            "sub",
-                            value -> value instanceof String subject
-                                    && !subject.isBlank()),
-
-                    // Authentik-specific access token validation.
-                    new JwtClaimValidator<Object>(
-                            "azp", clientId::equals),
-
-                    new JwtClaimValidator<Object>(
-                            "uid",
-                            value -> value instanceof String uid
-                                    && !uid.isBlank()),
-
-                    new JwtClaimValidator<Object>(
-                            "scope",
-                            value -> value instanceof String scope
-                                    && Arrays.asList(scope.split("\\s+"))
-                                    .contains("oidc_demo"))
-            )
-    );
+        new DelegatingOAuth2TokenValidator<>(
+            new JwtIssuerValidator(issuer),
+            new JwtAudienceValidator(jwt.getAudiences().getFirst()),
+            lifetime,
+            new JwtClaimValidator<>(
+                "sub", value -> value instanceof String subject && !subject.isBlank()),
+            accessTokenValidator(clientId)));
     return decoder;
+  }
+
+  // The issuer must reserve the API audience for access tokens. Reject any token for the SPA.
+  // For other token-purpose contracts, see docs/adapting-identity-providers.md.
+  private static OAuth2TokenValidator<Jwt> accessTokenValidator(String clientId) {
+    return new JwtClaimValidator<List<String>>(
+        "aud", audiences -> audiences != null && !audiences.contains(clientId));
   }
 
   private static boolean https(URI uri) {

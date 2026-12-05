@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { HttpMethod } from "./http-method";
 import { createApp, h, nextTick, ref } from "vue";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiRequest } from "./client";
@@ -8,11 +9,10 @@ import { accessRedirect } from "../router";
 
 vi.mock("../auth/session", async (importOriginal) => {
   const real = await importOriginal<typeof import("../auth/session")>();
-  const { shallowRef } = await import("vue");
   return {
     ...real,
     useSession: () => ({
-      user: shallowRef({ expired: false, access_token: "fixture-token" }),
+      getAccessToken: () => "fixture-token",
     }),
   };
 });
@@ -62,17 +62,17 @@ it("keeps external destinations outside the API client and distinguishes the gua
   vi.stubGlobal("fetch", fetchApi);
   await expect(
     apiRequest(
-      { method: "GET", path: "/api/../private", auth: true },
+      { method: HttpMethod.GET, path: "/api/../private", auth: true },
       "fixture-token",
     ),
   ).rejects.toThrow("Untrusted");
   expect(fetchApi).not.toHaveBeenCalled();
-  expect(accessRedirect(false, false, "/customer")).toEqual({
+  expect(accessRedirect("signin", "/customer")).toEqual({
     name: "signin",
     query: { return: "/customer" },
   });
-  expect(accessRedirect(true, false, "/customer")).toEqual({
+  expect(accessRedirect("forbidden", "/customer")).toEqual({
     name: "forbidden",
   });
-  expect(accessRedirect(true, true, "/customer")).toBeUndefined();
+  expect(accessRedirect("allowed", "/customer")).toBeUndefined();
 });

@@ -1,6 +1,6 @@
 import { decodeJwt } from "jose";
 import type { User } from "oidc-client-ts";
-import { permissions, type Permission } from "../api/endpoints";
+import { Permission } from "./permissions";
 
 function decodeSelected(token: string | undefined): Record<string, unknown> {
   try {
@@ -34,20 +34,18 @@ export function profile(user: User) {
   const granted = claimStrings(access.permissions);
   const selected = (claims: Record<string, unknown>) =>
     Object.fromEntries(
-        [
-          "iss",
-          "sub",
-          "aud",
-          "exp",
-          "iat",
-          "nonce",
-          "azp",
-          "uid",
-          "scope",
-          "permissions"
-        ].flatMap<
-        [string, string | number | string[]]
-      >((key) => {
+      [
+        "iss",
+        "sub",
+        "aud",
+        "exp",
+        "iat",
+        "nonce",
+        "azp",
+        "uid",
+        "scope",
+        "permissions",
+      ].flatMap<[string, string | number | string[]]>((key) => {
         const value = claims[key];
         if (typeof value === "string" || typeof value === "number")
           return [[key, value]];
@@ -66,7 +64,7 @@ export function profile(user: User) {
     verified: user.profile.email_verified,
     permissions:
       user.expired === false
-        ? Object.values(permissions).filter((permission) =>
+        ? Object.values(Permission).filter((permission) =>
             granted.includes(permission),
           )
         : [],

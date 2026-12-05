@@ -2,8 +2,10 @@ import { inject, shallowReadonly, shallowRef, type InjectionKey } from "vue";
 import type { User } from "oidc-client-ts";
 import type { PublicConfig } from "../config";
 import { beginSignIn, returnPath, signOut, VerifiedUserManager } from "./oidc";
-import { can } from "./token";
-import type { Permission } from "../api/endpoints";
+import { bearer, can } from "./token";
+import type { Permission } from "./permissions";
+
+export type AccessDecision = "allowed" | "signin" | "forbidden";
 
 export function createSession(config: PublicConfig) {
   const manager = new VerifiedUserManager(config);
@@ -18,6 +20,9 @@ export function createSession(config: PublicConfig) {
     manager.events.addAccessTokenExpired(() => manager.removeUser()),
   ];
 
+  const getAccessToken = () => bearer(user.value);
+  const hasPermission = (permission: Permission) => can(user.value, permission);
+
   return {
     user: shallowReadonly(user),
     config,
@@ -30,7 +35,13 @@ export function createSession(config: PublicConfig) {
     },
     login: (path: string) => beginSignIn(manager, config, path),
     logout: () => signOut(manager, config),
-    allows: (permission: Permission) => can(user.value, permission),
+    isAuthenticated: () => !!getAccessToken(),
+    getAccessToken,
+    hasPermission,
+    checkAccess(permission?: Permission): AccessDecision {
+      if (!getAccessToken()) return "signin";
+      return permission && !hasPermission(permission) ? "forbidden" : "allowed";
+    },
     dispose: () => disposers.forEach((dispose) => dispose()),
   };
 }

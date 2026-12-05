@@ -1,4 +1,11 @@
-import { Component, computed, effect, inject, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from "@angular/core";
 import {
   NavigationEnd,
   Router,
@@ -10,7 +17,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { filter } from "rxjs";
 import { navigation } from "../../core/navigation";
 import { returnPath } from "../../core/auth/oidc";
-import { SessionService } from "../../core/auth/session.service";
+import { AuthService } from "../../core/auth/auth.service";
 import { ApplicationErrors } from "../../shared/errors";
 
 @Component({
@@ -22,16 +29,16 @@ export class App {
   protected readonly navigation = computed(() =>
     navigation.filter(([, , requirement]) =>
       requirement === true
-        ? !!this.session.user()
-        : !requirement || this.session.allows(requirement),
+        ? this.auth.isAuthenticated()
+        : !requirement || this.auth.hasPermission(requirement),
     ),
   );
-  protected readonly session = inject(SessionService);
+  protected readonly auth = inject(AuthService);
   protected readonly errors = inject(ApplicationErrors);
   protected readonly pending = signal(false);
   protected readonly failed = signal(false);
   private readonly router = inject(Router);
-  private readonly navigated = signal(0);
+  private loggingOut = false;
 
   constructor() {
     this.router.events
@@ -40,24 +47,19 @@ export class App {
         takeUntilDestroyed(),
       )
       .subscribe(() => {
-        this.navigated.update((count) => count + 1);
         this.errors.failed.set(false);
       });
     effect(() => {
-      if (!this.navigated()) return;
-      const data = this.router.routerState.snapshot.root.firstChild?.data;
-      if (!data?.["protected"]) return;
-      if (!this.session.user()) {
+      if (!this.auth.expirations()) return;
+      untracked(() => {
+        const path =
+          this.router.routerState.snapshot.root.firstChild?.routeConfig?.path;
+        if (path === "callback" || path === "signin" || this.loggingOut) return;
         void this.router.navigate(["/signin"], {
-          queryParams: { return: this.router.url },
+          queryParams: { return: returnPath(this.router.url) },
           replaceUrl: true,
         });
-      } else if (
-        data["permission"] &&
-        !this.session.allows(data["permission"])
-      ) {
-        void this.router.navigateByUrl("/forbidden", { replaceUrl: true });
-      }
+      });
     });
   }
 
@@ -67,11 +69,21 @@ export class App {
       current?.routeConfig?.path === "signin"
         ? returnPath(current.queryParamMap.get("return"))
         : this.router.url;
-    return this.run(() => this.session.login(destination));
+    return this.run(() => this.auth.login(destination));
   }
 
   protected logout() {
-    return this.run(() => this.session.logout());
+    return this.run(async () => {
+      this.loggingOut = true;
+      let redirecting = false;
+      try {
+        redirecting = await this.auth.logout();
+      } finally {
+        this.loggingOut = false;
+        if (!redirecting)
+          await this.router.navigateByUrl("/", { replaceUrl: true });
+      }
+    });
   }
 
   private async run(action: () => Promise<void>) {

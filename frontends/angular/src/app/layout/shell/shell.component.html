@@ -14,9 +14,9 @@
     </nav>
     <div class="actions">
       <span role="status">{{
-        session.user() ? "Signed in" : "Signed out"
+        auth.isAuthenticated() ? "Signed in" : "Signed out"
       }}</span>
-      @if (session.user()) {
+      @if (auth.isAuthenticated()) {
         <button [disabled]="pending()" (click)="logout()">Log out</button>
       } @else {
         <button [disabled]="pending()" (click)="login()">Log in</button>
@@ -26,7 +26,7 @@
       <p role="alert">
         The identity provider is unavailable or the session operation failed.
       </p>
-    } @else if (session.restoreFailed() && !session.user()) {
+    } @else if (auth.restoreFailed() && !auth.isAuthenticated()) {
       <p role="alert">The session could not be restored. Log in to continue.</p>
     }
   </div>

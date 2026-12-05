@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onErrorCaptured, ref, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
+import { accessRedirect } from "./router";
 import { navigation } from "./navigation";
 import { returnPath } from "./auth/oidc";
 import { useSession } from "./auth/session";
@@ -12,8 +13,8 @@ const { user } = session;
 const visibleLinks = computed(() =>
   navigation.filter(([, , requirement]) =>
     requirement === true
-      ? !!user.value
-      : !requirement || session.allows(requirement),
+      ? session.isAuthenticated()
+      : !requirement || session.hasPermission(requirement),
   ),
 );
 const route = useRoute();
@@ -37,11 +38,12 @@ watch(
   },
 );
 watch(user, () => {
-  if (!user.value && route.meta.requiresAuth) {
-    void router.replace({ name: "signin", query: { return: route.fullPath } });
-  } else if (route.meta.permission && !session.allows(route.meta.permission)) {
-    void router.replace({ name: "forbidden" });
-  }
+  if (!route.meta.requiresAuth) return;
+  const redirect = accessRedirect(
+    session.checkAccess(route.meta.permission),
+    route.fullPath,
+  );
+  if (redirect) void router.replace(redirect);
 });
 </script>
 
@@ -49,7 +51,7 @@ watch(user, () => {
   <a href="#main" class="skip">Skip to content</a>
   <header>
     <div>
-      <nav aria-label="Main visibleLinks">
+      <nav aria-label="Main navigation">
         <RouterLink
           v-for="[path, label] in visibleLinks"
           :key="path"

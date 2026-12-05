@@ -1,3 +1,4 @@
+import { HttpMethod } from "./http-method";
 import {
   HttpClient,
   provideHttpClient,
@@ -13,7 +14,7 @@ import { firstValueFrom } from "rxjs";
 import { afterEach, expect, it, vi } from "vitest";
 import { PUBLIC_CONFIG } from "../config";
 import { oidcProtocolInterceptor } from "../auth/oidc";
-import { SessionService } from "../auth/session.service";
+import { AuthService } from "../auth/auth.service";
 import { requireAccess } from "../auth/access.guard";
 import { ApiService, bearerInterceptor } from "./api.service";
 import { endpoints } from "./endpoints";
@@ -26,7 +27,10 @@ it("attaches a bearer only to trusted API requests that require it", async () =>
     providers: [
       provideHttpClient(withInterceptors([bearerInterceptor])),
       provideHttpClientTesting(),
-      { provide: SessionService, useValue: { token: () => "fixture-token" } },
+      {
+        provide: AuthService,
+        useValue: { getAccessToken: () => "fixture-token" },
+      },
     ],
   });
   const service = TestBed.inject(ApiService);
@@ -64,7 +68,7 @@ it("attaches a bearer only to trusted API requests that require it", async () =>
     firstValueFrom(
       service.execute({
         path: "/api/../../elsewhere",
-        method: "GET",
+        method: HttpMethod.GET,
         auth: true,
       }),
     ),
@@ -76,7 +80,7 @@ it("redirects an anonymous user to sign-in while preserving the destination", ()
   const createUrlTree = vi.fn(() => "sign-in destination");
   TestBed.configureTestingModule({
     providers: [
-      { provide: SessionService, useValue: { user: () => null } },
+      { provide: AuthService, useValue: { checkAccess: () => "signin" } },
       { provide: Router, useValue: { createUrlTree } },
     ],
   });

@@ -6,21 +6,23 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import { endpoints } from "./api/endpoints";
+import { Permission } from "./auth/permissions";
 import { navigation } from "./navigation";
 import { can } from "./auth/token";
 import { RequireAccess } from "./auth/RequireAccess";
-import { login, logout } from "./auth/session";
+import { login, logout, useSession } from "./auth/session";
 import { useAuth } from "react-oidc-context";
 import { returnPath } from "./auth/oidc";
 import { Home } from "./features/Home";
-import { MessagePage } from "./features/Messages";
+import { PublicPage } from "./features/PublicPage";
+import { ProtectedPage } from "./features/ProtectedPage";
+import { CustomerPage } from "./features/CustomerPage";
+import { AdminPage } from "./features/AdminPage";
 import { Playground } from "./features/Playground";
 import { Profile } from "./features/Profile";
 
 function Header() {
-  const auth = useAuth();
-  const user = auth.user?.expired === false ? auth.user : null;
+  const { user, loading, error: sessionError } = useSession();
   const location = useLocation();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -56,11 +58,7 @@ function Header() {
         </nav>
         <div className="actions">
           <span role="status">
-            {auth.isLoading
-              ? "Restoring session…"
-              : user
-                ? "Signed in"
-                : "Signed out"}
+            {loading ? "Restoring session…" : user ? "Signed in" : "Signed out"}
           </span>
           {user ? (
             <button disabled={pending} onClick={() => void run(logout)}>
@@ -69,7 +67,7 @@ function Header() {
           ) : (
             <>
               <button
-                disabled={pending || auth.isLoading}
+                disabled={pending || loading}
                 onClick={() => void run(() => login(path))}
               >
                 Log in
@@ -78,11 +76,14 @@ function Header() {
           )}
         </div>
         {error && <p role="alert">{error}</p>}
-        {!error && auth.error && !user && location.pathname !== "/callback" && (
-          <p role="alert">
-            The session could not be restored. Log in to continue.
-          </p>
-        )}
+        {!error &&
+          sessionError &&
+          !user &&
+          location.pathname !== "/callback" && (
+            <p role="alert">
+              The session could not be restored. Log in to continue.
+            </p>
+          )}
       </div>
     </header>
   );
@@ -141,15 +142,12 @@ export function App({ issuer }: { issuer: string }) {
         <PageBoundary key={location.pathname}>
           <Routes>
             <Route index element={<Home issuer={issuer} />} />
-            <Route
-              path="public"
-              element={<MessagePage endpoint={endpoints.public} />}
-            />
+            <Route path="public" element={<PublicPage />} />
             <Route
               path="protected"
               element={
                 <RequireAccess>
-                  <MessagePage endpoint={endpoints.protected} />
+                  <ProtectedPage />
                 </RequireAccess>
               }
             />
@@ -157,16 +155,16 @@ export function App({ issuer }: { issuer: string }) {
             <Route
               path="customer"
               element={
-                <RequireAccess permission="read:customer">
-                  <MessagePage endpoint={endpoints.customer} />
+                <RequireAccess permission={Permission.READ_CUSTOMER}>
+                  <CustomerPage />
                 </RequireAccess>
               }
             />
             <Route
               path="admin"
               element={
-                <RequireAccess permission="read:admin-messages">
-                  <MessagePage endpoint={endpoints.admin} />
+                <RequireAccess permission={Permission.READ_ADMIN_MESSAGES}>
+                  <AdminPage />
                 </RequireAccess>
               }
             />

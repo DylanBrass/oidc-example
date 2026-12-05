@@ -7,7 +7,7 @@ import {
 } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { catchError, defer, map, of } from "rxjs";
-import { SessionService } from "../auth/session.service";
+import { AuthService } from "../auth/auth.service";
 import { decodeBody, trustedApi, type ApiResult } from "./client";
 import type { Endpoint } from "./endpoints";
 
@@ -17,7 +17,7 @@ export const bearerInterceptor: HttpInterceptorFn = (request, next) => {
   if (!request.context.get(ATTACH_BEARER) || !trustedApi(request.url)) {
     return next(request);
   }
-  const token = inject(SessionService).token();
+  const token = inject(AuthService).getAccessToken();
   return next(
     token
       ? request.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
@@ -28,13 +28,13 @@ export const bearerInterceptor: HttpInterceptorFn = (request, next) => {
 @Injectable({ providedIn: "root" })
 export class ApiService {
   private readonly http = inject(HttpClient);
-  private readonly session = inject(SessionService);
+  private readonly session = inject(AuthService);
 
   execute(endpoint: Pick<Endpoint, "auth" | "method" | "path">, omit = false) {
     return defer(() => {
       if (!trustedApi(endpoint.path))
         throw new Error("Untrusted API destination.");
-      const send = endpoint.auth && !omit && !!this.session.token();
+      const send = endpoint.auth && !omit && !!this.session.getAccessToken();
       const start = performance.now();
       const response = (
         status: number | null,

@@ -16,8 +16,10 @@ export function initializeSession(config: ReturnType<typeof buildConfig>) {
 export function useSession() {
   const auth = useAuth();
   return {
-    user: auth.user?.expired === false ? auth.user : null,
+    user:
+      auth.isAuthenticated && auth.user?.expired === false ? auth.user : null,
     loading: auth.isLoading,
+    error: auth.error,
   };
 }
 

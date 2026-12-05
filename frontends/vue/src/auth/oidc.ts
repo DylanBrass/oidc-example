@@ -21,7 +21,7 @@ export function oidcSettings(config: PublicConfig): UserManagerSettings {
     filterProtocolClaims: false,
     monitorSession: false,
     automaticSilentRenew: false,
-    // Auth0 requests its API using audience. See docs/adapting-identity-providers.md for resource and scopes.
+    // The reference providers use the audience request parameter. See docs/adapting-identity-providers.md.
     extraQueryParams: { audience: config.audience },
   };
 }

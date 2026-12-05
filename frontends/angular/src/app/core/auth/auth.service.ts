@@ -14,10 +14,12 @@ import { PUBLIC_CONFIG } from "../config";
 import { discover, returnPath } from "./oidc";
 import { trustedEndpoint } from "./endpoint-policy";
 import { bearer, can, decodeSelected, type SessionUser } from "./token";
-import type { Permission } from "../api/endpoints";
+import type { Permission } from "./permissions";
+
+type AccessDecision = "allowed" | "signin" | "forbidden";
 
 @Injectable({ providedIn: "root" })
-export class SessionService {
+export class AuthService {
   private readonly config = inject(PUBLIC_CONFIG);
   private readonly oidc = inject(OidcSecurityService);
   private readonly current = signal<SessionUser | null>(null);
@@ -30,7 +32,10 @@ export class SessionService {
   readonly user = computed(() =>
     this.oidc.authenticated().isAuthenticated ? this.current() : null,
   );
+  readonly isAuthenticated = computed(() => !!this.getAccessToken());
   readonly restoreFailed = signal(false);
+  private readonly expired = signal(0);
+  readonly expirations = this.expired.asReadonly();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.expiration?.unsubscribe());
@@ -88,14 +93,22 @@ export class SessionService {
       sessionStorage.removeItem(this.returnKey);
     }
     if (destination) location.assign(destination);
+    return destination !== null;
   }
 
-  token() {
+  getAccessToken() {
     return bearer(this.user());
   }
 
-  allows(permission: Permission) {
+  hasPermission(permission: Permission) {
     return can(this.user(), permission);
+  }
+
+  checkAccess(permission?: Permission): AccessDecision {
+    if (!this.getAccessToken()) return "signin";
+    return permission && !this.hasPermission(permission)
+      ? "forbidden"
+      : "allowed";
   }
 
   private accept(result: LoginResponse) {
@@ -121,7 +134,10 @@ export class SessionService {
       expiresAt: expiry,
     });
     this.expiration?.unsubscribe();
-    this.expiration = timer(expiry - Date.now()).subscribe(() => this.clear());
+    this.expiration = timer(expiry - Date.now()).subscribe(() => {
+      this.clear();
+      this.expired.update((count) => count + 1);
+    });
   }
 
   private clear() {

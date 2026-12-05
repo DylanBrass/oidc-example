@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { requireAppOrigin } from "../config";
-import { permissions } from "../api/endpoints";
+import { Permission } from "./permissions";
 import { bearer, can, profile } from "./token";
 import { oidcSettings, returnPath } from "./oidc";
 
@@ -50,18 +50,18 @@ describe("provider and session rules", () => {
     const cases = [
       [null, false, false],
       [[], false, false],
-      [["read:customer"], true, false],
-      [["read:admin-messages"], false, true],
-      [["read:customer", "read:admin-messages"], true, true],
-      [["read:customer", 7], false, false],
+      [[Permission.READ_CUSTOMER], true, false],
+      [[Permission.READ_ADMIN_MESSAGES], false, true],
+      [[Permission.READ_CUSTOMER, Permission.READ_ADMIN_MESSAGES], true, true],
+      [[Permission.READ_CUSTOMER, 7], false, false],
       [["READ:CUSTOMER"], false, false],
-      ["read:customer", false, false],
+      [Permission.READ_CUSTOMER, false, false],
     ] as const;
-    expect(can(null, permissions.customer)).toBe(false);
+    expect(can(null, Permission.READ_CUSTOMER)).toBe(false);
     for (const [claim, customer, admin] of cases) {
       const user = session({ permissions: claim });
-      expect(can(user, permissions.customer)).toBe(customer);
-      expect(can(user, permissions.admin)).toBe(admin);
+      expect(can(user, Permission.READ_CUSTOMER)).toBe(customer);
+      expect(can(user, Permission.READ_ADMIN_MESSAGES)).toBe(admin);
     }
     expect(bearer(session({}, -60))).toBeUndefined();
   });
@@ -72,10 +72,21 @@ describe("provider and session rules", () => {
         iss: config.issuer,
         secret: "do not include",
         scope: "openid",
+        nonce: "nonce",
+        azp: "spa",
+        uid: "access-id",
+        permissions: [Permission.READ_CUSTOMER],
       }),
     );
-    expect(identity.access).toEqual({ iss: config.issuer, scope: "openid" });
-    expect(identity.permissions).toEqual([]);
+    expect(identity.access).toEqual({
+      iss: config.issuer,
+      scope: "openid",
+      nonce: "nonce",
+      azp: "spa",
+      uid: "access-id",
+      permissions: [Permission.READ_CUSTOMER],
+    });
+    expect(identity.permissions).toEqual([Permission.READ_CUSTOMER]);
   });
 });
 

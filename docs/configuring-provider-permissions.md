@@ -23,25 +23,25 @@ Define the permissions once, then assign roles/groups to users. The effective li
 | Zitadel | Project roles combined by assignments | Project authorizations | Project claim or token Action | JWT access tokens and appropriate Actions support. Confirm resource and purpose separately. |
 | Duende | API resource and identity-store role claims | Identity user roles | Profile service | Version-compatible Identity/IdentityServer integration and applicable license. Verify exact array serialization. |
 
-These recipes are documented configurations. No live tenant was tested. The repository exercises an Auth0-shaped contract with signed fixtures. Verify array shape separately from audience and token-purpose guarantees. Code samples in this guide belong to the IdP configuration, never to the deployed SPA or API.
+These recipes document provider configurations. Automated tests exercise both the shipped contract and the documented Authentik adaptation with signed fixtures. See the [connection guide](testing-auth0-and-authentik.md) for the observed live behavior and its limits. Verify array shape separately from audience and token-purpose guarantees. Code samples in this guide belong to the IdP configuration, never to the deployed SPA or API.
 
 ## Auth0
 
 1. In **Applications → APIs**, register a custom API with identifier `https://api.example.com` and signing algorithm RS256. Open its **Permissions** tab and add `read:customer` and `read:admin-messages`.
 2. In the API **Settings**, enable RBAC and **Add Permissions in the Access Token**. This selects an authorization JWT dialect, for example `access_token_authz` or `rfc9068_profile_authz`. Confirm the dialect actually includes `permissions`. RBAC intersects requested scopes with a user's grants for the `scope` claim. The permissions inclusion setting emits effective API permissions separately. [Auth0 RBAC and token dialects](https://auth0.com/docs/get-started/apis/enable-role-based-access-control-for-apis)
 3. In **User Management → Roles**, create Customer and Administrator. On each role's **Permissions** tab, add the corresponding permission from the custom API. In **User Management → Users**, assign one ordinary user neither role, assign separate users one role each, and assign a fourth user both. [Auth0 roles](https://auth0.com/docs/manage-users/access-control/rbac)
-4. Register a public SPA and allow the exact callback `http://localhost:3000/callback`, web origin and post-logout URL `http://localhost:3000/`. Set the tenant issuer, public client identifier and API Identifier in `.env`. The [Auth0 application recipe](adapting-identity-providers.md#auth0) already sends `audience`. Use the ordinary OIDC scopes and request additional scopes only if the deployment needs them. [SPA quickstart](https://auth0.com/docs/quickstart/spa)
+4. Register a public SPA and allow the exact callback `http://localhost:3000/callback`, web origin and post-logout URL `http://localhost:3000/`. Set the tenant issuer, public client identifier and API Identifier in `.env`. The [Auth0 application recipe](adapting-identity-providers.md#auth0) already sends `audience`. Use the ordinary OIDC scopes. Follow the [connection guide](testing-auth0-and-authentik.md#auth0-with-the-shipped-policy) to configure the user-delegated client grant for both permissions. [SPA quickstart](https://auth0.com/docs/quickstart/spa)
 5. For the Administrator account expect `{"permissions":["read:admin-messages"]}`. Check audience and issuer in the **access token**, then verify Customer access is forbidden for the Administrator-only account and ID-token substitution receives 401.
 
 ## Authentik
 
 1. Create a dedicated **OAuth2/OpenID Provider** and attach it to an application. Set public client, exact redirects and an RSA signing key. Use the application's per-provider discovery issuer.
-2. Under **Directory → Groups**, create `demo-customers` and `demo-administrators`. Create ordinary, Customer, Administrator and dual-grant test users using direct memberships. Define the two permission values in an **OAuth2 Scope Mapping** under **Customization → Property Mappings**. Name its scope `oidc_demo`. [OAuth provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/) · [Property mappings](https://docs.goauthentik.io/add-secure-apps/providers/property-mappings/)
+2. Under **Directory → Groups**, create `oidc-demo-customers` and `oidc-demo-administrators`. Create ordinary, Customer, Administrator and dual-grant test users using direct memberships. Define the two permission values in an **OAuth2 Scope Mapping** under **Customization → Property Mappings**. Name its scope `oidc_demo`. [OAuth provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/) · [Property mappings](https://docs.goauthentik.io/add-secure-apps/providers/property-mappings/)
 
 ```python
 grants = {
-    "demo-customers": "read:customer",
-    "demo-administrators": "read:admin-messages",
+    "oidc-demo-customers": "read:customer",
+    "oidc-demo-administrators": "read:admin-messages",
 }
 
 return {"permissions": sorted({permission for group, permission in grants.items()
@@ -49,7 +49,7 @@ return {"permissions": sorted({permission for group, permission in grants.items(
 ```
 
 3. Add the mapping to the provider's scopes and request `openid profile email oidc_demo`. Current property mapping documentation describes **Include claims in ID token** as controlling inclusion in both JWTs. Confirm the exact semantics in the deployed release. Token preview and UserInfo are insufficient evidence. [Application-side Authentik recipe](adapting-identity-providers.md#authentik)
-4. Inspect a real code-exchange access token for `{"permissions":["read:customer"]}`. Also inspect its ID token and all audiences. A stock shared-client-audience contract does not establish dedicated API binding. Verify 401 under the shipped policy and establish a supported resource and purpose guarantee before expecting the normal access matrix.
+4. Inspect a real code-exchange access token for `{"permissions":["read:customer"]}`. Also inspect its ID token and all audiences. A stock shared-client-audience contract does not establish dedicated API binding. Verify 401 under the shipped policy. Apply the [one-method adaptation](testing-auth0-and-authentik.md#authentik-2025102-with-a-dedicated-shared-audience-contract) only after establishing the dedicated issuer, singleton audience and exclusive access-token claim guarantees.
 
 ## Keycloak
 

@@ -2,7 +2,7 @@
 
 ```sh
 for app in angular vue react; do
-  (cd "frontends/$app" && npm ci && npm run format:check && npm run lint && npm run build && npm test) || exit
+  (cd "frontends/$app" && npm ci && npm run format:check && npm run lint && npm run typecheck && npm run build && npm test) || exit
 done
 node --test frontends/build-config.test.mjs
 (cd backends/spring-boot && ./gradlew build)
@@ -24,6 +24,17 @@ Install native Nginx and Chromium to run the browser suite against all six compi
 /tmp/oidc-reference-test/bin/python tests/integration/browser_matrix.py
 ```
 
+The browser suite also verifies the bearer and HTTP response for both Customer requests, and checks an open page at access-token expiry. Angular redirects even from a public page. Vue and React keep the public page available.
+
+To test the Authentik contract, use a disposable copy of the repository. Apply exactly the replacements in the [connection guide](testing-auth0-and-authentik.md#authentik-2025102-with-a-dedicated-shared-audience-contract) to both backends, then rebuild them. Run the same suites using the test-only fixture selector:
+
+```sh
+/tmp/oidc-reference-test/bin/python tests/integration/rest_matrix.py --authentik
+/tmp/oidc-reference-test/bin/python tests/integration/browser_matrix.py --authentik
+```
+
+The signed fixture tests arbitrary nonblank scopes, exact client identity, singleton audience, strict JSON claim types and ID-token substitution. The unmodified build must start with an equal audience and client ID and still return 401 for a shared-audience protected request. Run the default suite from the unmodified project.
+
 Use `NGINX_BIN` and `NGINX_MIME_TYPES` if Nginx is installed outside the standard paths. To verify Compose configuration only, append `--config-only` to each invocation below. Full mode builds and runs the two containers and checks the SPA and REST proxy.
 
 ```sh
@@ -34,4 +45,4 @@ for frontend in angular vue react; do
 done
 ```
 
-Live verification is separate. Set up a real tenant using the [provider permission guide](configuring-provider-permissions.md#auth0), check actual token issuance and work through the [shared access matrix](adapting-identity-providers.md#6-rebuild-and-verify). For a provider adaptation also test its origin, purpose and audience guarantees, and logout behavior for that provider.
+Live verification is separate. Set up a real tenant using the [Auth0 and Authentik connection guide](testing-auth0-and-authentik.md), check actual token issuance and work through the [shared access matrix](adapting-identity-providers.md#6-rebuild-and-verify). For a provider adaptation also test its origin, purpose and audience guarantees, and logout behavior for that provider.

@@ -1,4 +1,4 @@
-import { permissions, type Permission } from "../api/endpoints";
+import { Permission } from "./permissions";
 
 export interface SessionUser {
   idToken?: string;
@@ -54,20 +54,18 @@ export function profile(user: SessionUser) {
   const granted = claimStrings(access.permissions);
   const selected = (claims: Record<string, unknown>) =>
     Object.fromEntries(
-        [
-          "iss",
-          "sub",
-          "aud",
-          "exp",
-          "iat",
-          "nonce",
-          "azp",
-          "uid",
-          "scope",
-          "permissions"
-        ].flatMap<
-        [string, string | number | string[]]
-      >((key) => {
+      [
+        "iss",
+        "sub",
+        "aud",
+        "exp",
+        "iat",
+        "nonce",
+        "azp",
+        "uid",
+        "scope",
+        "permissions",
+      ].flatMap<[string, string | number | string[]]>((key) => {
         const value = claims[key];
         if (typeof value === "string" || typeof value === "number")
           return [[key, value]];
@@ -89,7 +87,7 @@ export function profile(user: SessionUser) {
         : undefined,
     permissions:
       user.expiresAt > Date.now()
-        ? Object.values(permissions).filter((permission) =>
+        ? Object.values(Permission).filter((permission) =>
             granted.includes(permission),
           )
         : [],
