@@ -2,28 +2,28 @@
 
 Define two actions for this API. Assign either, both or neither through your provider's existing administrative controls. This project never writes to the provider. Use its console or authorized configuration tooling for the steps below. For changes in the SPA or resource server, see [adapt an identity provider](adapting-identity-providers.md). If the client requires direct role checks, see [the optional role migration](using-role-based-authorization.md).
 
-| Bundle assignment | Effective API access-token claim |
-|---|---|
-| None | Claim omitted or `"permissions":[]` |
-| Customer | `"permissions":["read:customer"]` |
-| Administrator | `"permissions":["read:admin-messages"]` |
-| Both | `"permissions":["read:customer","read:admin-messages"]` |
-| Manager only | `"permissions":["read:admin-messages"]` |
+| Bundle assignment | Effective API access-token claim                        |
+| ----------------- | ------------------------------------------------------- |
+| None              | Claim omitted or `"permissions":[]`                     |
+| Customer          | `"permissions":["read:customer"]`                       |
+| Administrator     | `"permissions":["read:admin-messages"]`                 |
+| Both              | `"permissions":["read:customer","read:admin-messages"]` |
+| Manager only      | `"permissions":["read:admin-messages"]`                 |
 
 Define the permissions once, then assign roles/groups to users. The effective list is the deduplicated union of those assignments. Administrator does not inherit Customer. Manager can reuse the Administrator bundle's existing action without an application release. Limit grants to this API and tenant. Audit default roles and broad group rules before testing. The target claim is a top-level JSON array of strings on the **API access token**. It is unnecessary in the ID token or UserInfo. Requesting an OAuth scope expresses delegated access and must never on its own create a user entitlement.
 
-| Provider | Catalog and bundle | Assignment | Access-token issuance | Prerequisite and baseline claim |
-|---|---|---|---|---|
-| Auth0 | Native API permissions and roles | User roles | Native API RBAC and permissions dialect | Custom API and enabled RBAC. Exact array supported. |
-| Authentik | Explicit permission mapping from application groups | Group members | Python OAuth scope mapping | Check installed version and claim inclusion. Exact claim can be configured, but client-audience tokens do not meet the baseline. |
-| Keycloak | API-client roles and composites | User or group role mappings | Client-role mapper | API-specific client and audience mapper. Exact array supported. |
-| Cognito | App-specific groups and explicit Lambda mapping | User pool group members | Pre-token generation V2 trigger | Essentials/Plus or eligible legacy pool. Exact array can be emitted. Resource binding and purpose need application adaptation. |
-| Entra ID | App roles and security groups | Enterprise application assignments | Native `roles` claim | P1/P2 for group assignment. Requires claim rename and delegated-token checks. |
-| Okta | API-specific group bundles | Group memberships | Custom authorization server group claim | API Access Management in production. Use application mapping unless your deployment issues the exact claim. |
-| Zitadel | Project roles combined by assignments | Project authorizations | Project claim or token Action | JWT access tokens and appropriate Actions support. Confirm resource and purpose separately. |
-| Duende | API resource and identity-store role claims | Identity user roles | Profile service | Version-compatible Identity/IdentityServer integration and applicable license. Verify exact array serialization. |
+| Provider  | Catalog and bundle                                  | Assignment                         | Access-token issuance                   | Prerequisites                                                                                                                                     |
+| --------- | --------------------------------------------------- | ---------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth0     | Native API permissions and roles                    | User roles                         | Native API RBAC and permissions dialect | Custom API and enabled RBAC. Exact array supported.                                                                                               |
+| Authentik | Explicit permission mapping from application groups | Group members                      | Python OAuth scope mapping              | Verify claim inclusion for the installed version. The shared-audience recipe requires a dedicated issuer and an access-token-only claim contract. |
+| Keycloak  | API-client roles and composites                     | User or group role mappings        | Client-role mapper                      | API-specific client and audience mapper. Exact array supported.                                                                                   |
+| Cognito   | App-specific groups and explicit Lambda mapping     | User pool group members            | Pre-token generation V2 trigger         | Essentials/Plus or eligible legacy pool. Exact array can be emitted. Verify resource-bound issuance and configure token-purpose rules.            |
+| Entra ID  | App roles and security groups                       | Enterprise application assignments | Native `roles` claim                    | P1/P2 for group assignment. Requires claim rename and delegated-token checks.                                                                     |
+| Okta      | API-specific group bundles                          | Group memberships                  | Custom authorization server group claim | API Access Management in production. Use application mapping unless your deployment issues the exact claim.                                       |
+| Zitadel   | Project roles combined by assignments               | Project authorizations             | Project claim or token Action           | JWT access tokens and appropriate Actions support. Confirm resource and purpose separately.                                                       |
+| Duende    | API resource and identity-store role claims         | Identity user roles                | Profile service                         | Version-compatible Identity/IdentityServer integration and applicable license. Verify exact array serialization.                                  |
 
-These recipes document provider configurations. Automated tests exercise the Auth0-style and Authentik-style rule configurations with signed fixtures and the same application builds. See the [connection guide](testing-auth0-and-authentik.md) for the observed live behavior and its limits. Verify array shape separately from audience and token-purpose guarantees. Code samples in this guide belong to the IdP configuration, never to the deployed SPA or API.
+The Auth0 and Authentik rule configurations have automated coverage using local signed fixtures. The recipes also describe adaptations for other providers. Verify token issuance and rejection of ID tokens against your deployment. [Connection guide](testing-auth0-and-authentik.md) Verify array shape separately from audience and token-purpose guarantees. Code samples in this guide belong to the IdP configuration, never to the deployed SPA or API.
 
 ## Auth0
 
@@ -67,10 +67,13 @@ return {"permissions": sorted({permission for group, permission in grants.items(
 ```js
 export const handler = async (event) => {
   if (event.callerContext.clientId !== "example-public-client") return event;
-  const groups = new Set(event.request.groupConfiguration?.groupsToOverride ?? []);
+  const groups = new Set(
+    event.request.groupConfiguration?.groupsToOverride ?? [],
+  );
   const permissions = [];
   if (groups.has("demo-customers")) permissions.push("read:customer");
-  if (groups.has("demo-administrators")) permissions.push("read:admin-messages");
+  if (groups.has("demo-administrators"))
+    permissions.push("read:admin-messages");
   event.response.claimsAndScopeOverrideDetails = {
     accessTokenGeneration: { claimsToAddOrOverride: { permissions } },
   };
@@ -106,9 +109,16 @@ function demoPermissions(ctx, api) {
   const grants = ctx.v1.user.grants;
   const permissions = new Set();
   for (const grant of grants?.grants ?? []) {
-    if (grant.state !== 1 || grant.projectId !== "123" || grant.userGrantResourceOwner !== "456") continue;
-    if (grant.roles.includes("demo-customers")) permissions.add("read:customer");
-    if (grant.roles.includes("demo-administrators")) permissions.add("read:admin-messages");
+    if (
+      grant.state !== 1 ||
+      grant.projectId !== "123" ||
+      grant.userGrantResourceOwner !== "456"
+    )
+      continue;
+    if (grant.roles.includes("demo-customers"))
+      permissions.add("read:customer");
+    if (grant.roles.includes("demo-administrators"))
+      permissions.add("read:admin-messages");
   }
   api.v1.claims.setClaim("permissions", Array.from(permissions));
 }
@@ -153,4 +163,4 @@ if (context.Caller == IdentityServerConstants.ProfileDataCallers.ClaimsProviderA
 
 Obtain newly issued tokens and [inspect them locally](adapting-identity-providers.md#1-select-the-deployment-and-inspect-what-it-issues). Check the issuer, permission array, expiration, resource and mutually exclusive token-purpose policy. Test ordinary, each single-grant user, both, and a user with unrelated groups. Confirm an anonymous call gets 401 on protected routes, a valid token without grants gets 403 on permission-protected routes, and correct permissions get 200. Test a wrong resource and the ID token against a protected API. Both must receive 401. Repeat in the API Playground and by opening direct frontend routes. Backend enforcement is authoritative.
 
-After revoking or reassigning a role, reauthenticate or obtain a fresh access token and confirm the new claim. Previously issued self-contained JWTs can continue authorizing until expiry unless the deployment independently supports revocation. Use short token lifetimes and test both the old and new token under your deployment's policy.
+After revoking or reassigning a role, reauthenticate or obtain a fresh access token and confirm the new claim. A self-contained JWT issued before the change can remain valid until expiry unless the deployment applies revocation. Use short token lifetimes and test both the old and new token under your deployment's policy.

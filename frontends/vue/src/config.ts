@@ -20,7 +20,6 @@ export function buildConfig(): PublicConfig {
   const publicUrl = import.meta.env.VITE_APP_PUBLIC_URL;
   requireAppOrigin(publicUrl, location.origin);
   return {
-    // Set the public client and dedicated API resource in .env. See docs/adapting-identity-providers.md.
     issuer: import.meta.env.VITE_OIDC_ISSUER,
     clientId: import.meta.env.VITE_OIDC_CLIENT_ID,
     audience: import.meta.env.VITE_OIDC_AUDIENCE,

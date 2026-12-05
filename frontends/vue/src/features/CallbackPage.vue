@@ -19,8 +19,7 @@ onMounted(async () => {
   <template v-if="failed">
     <h1>Authentication error</h1>
     <p role="alert">
-      The provider declined sign-in or could not be reached. Try logging in
-      again.
+      Sign-in could not be completed. Start a new sign-in and try again.
     </p>
   </template>
   <p v-else role="status">Completing sign-in…</p>

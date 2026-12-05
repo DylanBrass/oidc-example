@@ -24,7 +24,7 @@
     </div>
     @if (failed()) {
       <p role="alert">
-        The identity provider is unavailable or the session operation failed.
+        The sign-in or sign-out request could not be completed. Try again.
       </p>
     } @else if (auth.restoreFailed() && !auth.isAuthenticated()) {
       <p role="alert">The session could not be restored. Log in to continue.</p>

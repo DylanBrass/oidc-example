@@ -31,7 +31,7 @@ export function oidcSettings(config: PublicConfig): OpenIdConfiguration {
     logLevel: LogLevel.None,
     historyCleanupOff: true,
     triggerAuthorizationResultEvent: true,
-    // The reference providers use the audience request parameter. See docs/adapting-identity-providers.md.
+    // See docs/adapting-identity-providers.md for other resource request parameters.
     customParamsAuthRequest: { audience: config.audience },
   };
 }

@@ -52,7 +52,7 @@ class JwtConfiguration {
       try {
         return lazy.decode(encoded);
       } catch (JwtDecoderInitializationException | JwtException failure) {
-        // Keep the API challenge when issuer metadata or signing keys are unavailable.
+        // Map discovery and signing-key lookup failures to an authentication challenge.
         if (!(failure instanceof JwtDecoderInitializationException)
             && !(failure.getCause() instanceof RemoteKeySourceException)) throw failure;
         throw new BadJwtException("Access token could not be validated.", failure);

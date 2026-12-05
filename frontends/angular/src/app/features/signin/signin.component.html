@@ -2,7 +2,5 @@
 <p>Sign in to continue to this page.</p>
 <button [disabled]="pending()" (click)="login()">Log in</button>
 @if (failed()) {
-  <p role="alert">
-    The identity provider is unavailable or sign-in could not start.
-  </p>
+  <p role="alert">Sign-in could not start. Try again.</p>
 }

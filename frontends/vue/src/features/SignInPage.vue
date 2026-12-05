@@ -17,7 +17,5 @@ const { pending, failed, run } = useSessionAction();
   >
     Log in
   </button>
-  <p v-if="failed" role="alert">
-    The identity provider is unavailable or sign-in could not start.
-  </p>
+  <p v-if="failed" role="alert">Sign-in could not start. Try again.</p>
 </template>

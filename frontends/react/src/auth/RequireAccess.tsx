@@ -37,11 +37,7 @@ export function RequireAccess({
         >
           Log in
         </button>
-        {error && (
-          <p role="alert">
-            The identity provider is unavailable or sign-in could not start.
-          </p>
-        )}
+        {error && <p role="alert">Sign-in could not start. Try again.</p>}
       </>
     );
   if (permission && !can(user, permission)) {

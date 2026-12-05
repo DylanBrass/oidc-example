@@ -1,6 +1,6 @@
 # Optional migration to direct role checks
 
-The shipped application enforces permissions. The examples below describe a source migration if a client chooses direct role checks. They are documented alternatives and have not been executed as a separate implementation. For token issuance see [configure provider permissions](configuring-provider-permissions.md). For provider-specific claims, audiences and token purpose see [adapt an identity provider](adapting-identity-providers.md).
+The reference application enforces permissions. This guide describes how to adapt it for direct role checks. Validate the adapted policy and token format in your project before deployment. For token issuance see [configure provider permissions](configuring-provider-permissions.md). For provider-specific claims, audiences and token purpose see [adapt an identity provider](adapting-identity-providers.md).
 
 A role groups capabilities or users, a permission authorizes an action, and an OAuth scope expresses delegated access. For this example, Customer grants `read:customer` and Administrator grants `read:admin-messages`. The grants are independent and a user may have both. Grouping permissions into provider roles and enforcing permissions in the application is a normal RBAC design. Direct role checks are a different enforcement choice within that design.
 
@@ -19,10 +19,6 @@ Permission checks let new roles reuse an existing action without an application 
 **Where and how.** Replace the current `can(user, permission)` extractor with the following in [Angular token.ts](../frontends/angular/src/app/core/auth/token.ts), [Vue token.ts](../frontends/vue/src/auth/token.ts), and [React token.ts](../frontends/react/src/auth/token.ts). Use `SessionUser` in the Angular signature and the existing SDK `User` type in Vue and React.
 
 ```ts
-// Before, in can()
-return claimStrings(decodeSelected(bearer(user)).permissions).includes(permission);
-
-// After, in hasRole()
 export type AppRole = "Customer" | "Administrator";
 export function hasRole(user: User | null | undefined, role: AppRole): boolean {
   return claimStrings(decodeSelected(bearer(user)).roles).includes(role);
@@ -49,9 +45,9 @@ checkAccess(role?: AppRole): AccessDecision {
 In [access.guard.ts](../frontends/angular/src/app/core/auth/access.guard.ts), change the parameter to `role?: AppRole` and call `auth.checkAccess(role)`. Keep the existing redirect cases. In [app.routes.ts](../frontends/angular/src/app/app.routes.ts), change the two guard calls and retain each component loader.
 
 ```ts
-// Customer route. Before: requireAccess(Permission.READ_CUSTOMER)
+// Customer route
 canActivate: [requireAccess("Customer")],
-// Admin route. Before: requireAccess(Permission.READ_ADMIN_MESSAGES)
+// Administrator route
 canActivate: [requireAccess("Administrator")],
 ```
 
@@ -74,14 +70,13 @@ In [session.ts](../frontends/vue/src/auth/session.ts), replace `hasPermission` w
 },
 ```
 
-In [App.vue](../frontends/vue/src/App.vue), use `session.hasRole` in the menu filter and active-route watcher, and read `route.meta.role`. Change the corresponding entries in [navigation.ts](../frontends/vue/src/navigation.ts).
+In [App.vue](../frontends/vue/src/App.vue), use `session.hasRole` in the menu filter and call `session.checkAccess(route.meta.role)` in the active-route watcher. Change the corresponding entries in [navigation.ts](../frontends/vue/src/navigation.ts).
 
 ### React
 
 In [RequireAccess.tsx](../frontends/react/src/auth/RequireAccess.tsx), change `permission?: Permission` to `role?: AppRole`, use `role && !hasRole(user, role)` after the native `useAuth()` checks, and display the required role in the forbidden message. Keep loading, safe sign-in and reactive session handling.
 
 ```tsx
-{/* Before: <RequireAccess permission={Permission.READ_CUSTOMER}> */}
 <Route path="customer" element={
   <RequireAccess role="Customer"><CustomerPage /></RequireAccess>
 } />
@@ -103,8 +98,6 @@ In [App.tsx](../frontends/react/src/App.tsx), change the two route elements and 
 In [SecurityConfig.java](../backends/spring-boot/src/main/java/example/oidc/configuration/SecurityConfig.java), change the converter, strict shape gate, and route rules together.
 
 ```java
-// Before: permissions.setAuthoritiesClaimName("permissions");
-//         permissions.setAuthorityPrefix("");
 JwtGrantedAuthoritiesConverter roles = new JwtGrantedAuthoritiesConverter();
 roles.setAuthoritiesClaimName("roles");
 roles.setAuthorityPrefix("ROLE_");
@@ -122,12 +115,12 @@ Use `java.util.List` if not already imported. `hasRole("Customer")` expects auth
 
 ### ASP.NET Core
 
-In [Program.cs](../backends/aspnet-core/src/Program.cs), keep `MapInboundClaims = false` and set `RoleClaimType = "roles"` inside the existing `TokenValidationParameters`. Remove just the two named permission policies and leave `builder.Services.AddAuthorization()` plus controller-level default enforcement. In [JwtPolicy.cs](../backends/aspnet-core/src/Configuration/JwtPolicy.cs), use the same raw array shape check and cleanup for `roles` instead of `permissions`. This removes malformed role claims and case aliases before authorization. Native role matching then checks case-sensitive role values.
+In [Program.cs](../backends/aspnet-core/src/Program.cs), keep `MapInboundClaims = false` and set `RoleClaimType = "roles"` inside the existing `TokenValidationParameters`. Remove just the two named permission policies and leave `builder.Services.AddAuthorization()` and retain the default enforced by `MapControllers().RequireAuthorization()`. In [JwtPolicy.cs](../backends/aspnet-core/src/Configuration/JwtPolicy.cs), use the same raw array shape check and cleanup for `roles` instead of `permissions`. This removes malformed role claims and case aliases before authorization. Native role matching then checks case-sensitive role values.
 
 ```csharp
-// Before: [Authorize(Policy = "ReadCustomer")]
+// Customer action
 [Authorize(Roles = "Customer")]
-// Before: [Authorize(Policy = "ReadAdminMessages")]
+// Administrator action
 [Authorize(Roles = "Administrator")]
 ```
 
@@ -135,14 +128,14 @@ Apply each attribute to its respective endpoint in [MessagesController.cs](../ba
 
 ## 4. Verify and maintain the new policy
 
-| Session | Protected page/API | Customer page/API | Administrator page/API |
-|---|---|---|---|
-| Anonymous | Sign in / 401 | Sign in / 401 | Sign in / 401 |
-| Authenticated, no roles | Allowed / 200 | Forbidden / 403 | Forbidden / 403 |
-| Customer only | Allowed / 200 | Allowed / 200 | Forbidden / 403 |
-| Administrator only | Allowed / 200 | Forbidden / 403 | Allowed / 200 |
-| Both | Allowed / 200 | Allowed / 200 | Allowed / 200 |
+| Session                 | Protected page/API | Customer page/API | Administrator page/API |
+| ----------------------- | ------------------ | ----------------- | ---------------------- |
+| Anonymous               | Sign in / 401      | Sign in / 401     | Sign in / 401          |
+| Authenticated, no roles | Allowed / 200      | Forbidden / 403   | Forbidden / 403        |
+| Customer only           | Allowed / 200      | Allowed / 200     | Forbidden / 403        |
+| Administrator only      | Allowed / 200      | Forbidden / 403   | Allowed / 200          |
+| Both                    | Allowed / 200      | Allowed / 200     | Allowed / 200          |
 
 Public routes remain available for every row. Update the signed and browser tests to cover these roles, wrong case, unknown roles, malformed and missing arrays, and URL navigation during restoration. Keep negative JWT tests including ID-token substitution, wrong resource, expiry, disallowed algorithm and bad signature. A valid token with insufficient authorization gets 403. An absent or invalid bearer receives 401 on a protected endpoint.
 
-For another protected page add an explicit `requireRole` guard in Angular, a `requiresAuth/role` route in Vue or a `RequireAccess role` in React and decide its navigation visibility. Add a controller method and a matching `hasRole` rule in Spring or an `[Authorize(Roles = "...")]` attribute in .NET. Add test users with and without that grant. The browser does not enforce API security. Reissue tokens after assignment changes and confirm the new claims. Previously issued self-contained JWTs may remain valid until expiry.
+For another protected page call the adapted `requireAccess(role)` guard in Angular, a `requiresAuth/role` route in Vue or a `RequireAccess role` in React and decide its navigation visibility. Add a controller method and a matching `hasRole` rule in Spring or an `[Authorize(Roles = "...")]` attribute in .NET. Add test users with and without that grant. The browser does not enforce API security. Reissue tokens after assignment changes and confirm the new claims. Self-contained JWTs issued before an assignment change may remain valid until expiry.

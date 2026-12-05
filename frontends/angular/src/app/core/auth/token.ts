@@ -34,7 +34,7 @@ function claimStrings(value: unknown): string[] {
     : [];
 }
 
-// UI only. Adapt this claim when the issuer changes its name. See docs/adapting-identity-providers.md.
+// Decoded permissions guide the UI. The API validates the bearer token independently.
 export function can(
   user: SessionUser | null | undefined,
   permission: Permission,
