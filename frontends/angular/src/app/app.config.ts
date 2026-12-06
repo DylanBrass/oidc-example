@@ -7,12 +7,13 @@ import {
 } from "@angular/core";
 import { provideHttpClient, withInterceptors } from "@angular/common/http";
 import { provideAuth } from "angular-auth-oidc-client";
-import { oidcProtocolInterceptor, oidcSettings } from "./core/auth/oidc";
+import { oidcSettings } from "./core/auth/oidc";
+import { oidcProtocolInterceptor } from "./core/auth/oidc-protocol-interceptor";
 import { provideRouter } from "@angular/router";
 import { routes } from "./app.routes";
 import { type PublicConfig, PUBLIC_CONFIG } from "./core/config";
-import { bearerInterceptor } from "./core/api/api.service";
-import { AuthService } from "./core/auth/auth.service";
+import { bearerInterceptor } from "./core/api/bearer-interceptor";
+import { AuthService } from "./core/auth/auth";
 import { ApplicationErrors } from "./shared/errors";
 
 @Injectable()

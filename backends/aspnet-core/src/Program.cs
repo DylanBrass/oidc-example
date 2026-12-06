@@ -22,8 +22,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.Audience = settings.Audience;
         options.MapInboundClaims = false;
         options.IncludeErrorDetails = false;
-        // The default JsonWebTokenHandler rejects array-valued azp before purpose evaluation.
-        // JwtSecurityTokenHandler preserves that JSON shape for the configured rules.
+        // JsonWebTokenHandler requires a string azp during parsing. JwtSecurityTokenHandler
+        // lets the configured purpose rules evaluate the original JSON, including string arrays.
         options.UseSecurityTokenValidators = true;
         var metadataAddress = new Uri(settings.Issuer.TrimEnd('/') + "/.well-known/openid-configuration");
         options.MetadataAddress = metadataAddress.AbsoluteUri;

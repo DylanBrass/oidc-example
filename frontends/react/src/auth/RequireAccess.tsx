@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import type { Permission } from "./permissions";
 import { login } from "./session";
 import { useAuth } from "react-oidc-context";

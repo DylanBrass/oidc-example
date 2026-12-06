@@ -1,10 +1,10 @@
 import { Component, inject, signal } from "@angular/core";
 import { ActivatedRoute } from "@angular/router";
 import { returnPath } from "../../core/auth/oidc";
-import { AuthService } from "../../core/auth/auth.service";
+import { AuthService } from "../../core/auth/auth";
 
 @Component({
-  templateUrl: "./signin.component.html",
+  templateUrl: "./signin.html",
 })
 export class SignInPage {
   private readonly route = inject(ActivatedRoute);

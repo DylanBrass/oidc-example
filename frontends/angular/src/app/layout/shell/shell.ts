@@ -18,16 +18,16 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { filter } from "rxjs";
 import { navigation } from "../../core/navigation";
 import { returnPath } from "../../core/auth/oidc";
-import { AuthService } from "../../core/auth/auth.service";
+import { AuthService } from "../../core/auth/auth";
 import { ApplicationErrors } from "../../shared/errors";
 import { observeTheme, setTheme } from "./theme";
 
 @Component({
   selector: "app-root",
   imports: [RouterLink, RouterLinkActive, RouterOutlet],
-  templateUrl: "./shell.component.html",
+  templateUrl: "./shell.html",
 })
-export class App {
+export class Shell {
   protected readonly navigation = computed(() =>
     navigation.filter(([, , requirement]) =>
       requirement === true

@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - run: cd backends/spring-boot && ./gradlew build
       - name: Build and test ASP.NET Core
         working-directory: backends/aspnet-core
@@ -85,7 +85,7 @@ jobs:
         backend: [spring-boot, aspnet-core]
     steps:
       - uses: actions/checkout@v6
-      - uses: docker/setup-compose-action@v1
+      - uses: docker/setup-compose-action@v2
         with:
           version: v5.8.1
       - run: docker compose --env-file .env.example config --quiet

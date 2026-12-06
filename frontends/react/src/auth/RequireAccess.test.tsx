@@ -3,7 +3,7 @@
 import { User } from "oidc-client-ts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
 import { Permission } from "./permissions";
 import { RequireAccess } from "./RequireAccess";

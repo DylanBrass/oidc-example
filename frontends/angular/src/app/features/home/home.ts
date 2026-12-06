@@ -1,13 +1,13 @@
 import { Component, computed, inject } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { ApiService } from "../../core/api/api.service";
+import { ApiService } from "../../core/api/api";
 import { backendInfo } from "../../core/api/client";
 import { infoEndpoint } from "../../core/api/endpoints";
-import { AuthService } from "../../core/auth/auth.service";
+import { AuthService } from "../../core/auth/auth";
 import { PUBLIC_CONFIG } from "../../core/config";
 
 @Component({
-  templateUrl: "./home.component.html",
+  templateUrl: "./home.html",
 })
 export class HomePage {
   protected readonly config = inject(PUBLIC_CONFIG);

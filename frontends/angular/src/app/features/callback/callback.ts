@@ -1,9 +1,9 @@
 import { Component, inject, signal, type OnInit } from "@angular/core";
 import { Router } from "@angular/router";
-import { AuthService } from "../../core/auth/auth.service";
+import { AuthService } from "../../core/auth/auth";
 
 @Component({
-  templateUrl: "./callback.component.html",
+  templateUrl: "./callback.html",
 })
 export class CallbackPage implements OnInit {
   private readonly session = inject(AuthService);

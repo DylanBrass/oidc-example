@@ -8,16 +8,16 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { finalize } from "rxjs";
-import { ApiService } from "../../core/api/api.service";
+import { ApiService } from "../../core/api/api";
 import type { Endpoint } from "../../core/api/endpoints";
 import type { ApiResult } from "../../core/api/client";
-import { AuthService } from "../../core/auth/auth.service";
-import { ResultPanel } from "../result-panel/result-panel.component";
+import { AuthService } from "../../core/auth/auth";
+import { ResultPanel } from "../result-panel/result-panel";
 
 @Component({
   selector: "app-request",
   imports: [ResultPanel],
-  templateUrl: "./request-card.component.html",
+  templateUrl: "./request-card.html",
 })
 export class RequestCard {
   readonly endpoint = input.required<Endpoint>();

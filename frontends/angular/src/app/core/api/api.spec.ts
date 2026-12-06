@@ -13,10 +13,11 @@ import { Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 import { afterEach, expect, it, vi } from "vitest";
 import { PUBLIC_CONFIG } from "../config";
-import { oidcProtocolInterceptor } from "../auth/oidc";
-import { AuthService } from "../auth/auth.service";
-import { requireAccess } from "../auth/access.guard";
-import { ApiService, bearerInterceptor } from "./api.service";
+import { oidcProtocolInterceptor } from "../auth/oidc-protocol-interceptor";
+import { AuthService } from "../auth/auth";
+import { requireAccess } from "../auth/access-guard";
+import { ApiService } from "./api";
+import { bearerInterceptor } from "./bearer-interceptor";
 import { endpoints } from "./endpoints";
 import { trustedApi } from "./client";
 

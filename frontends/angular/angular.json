@@ -5,6 +5,18 @@
       "projectType": "application",
       "root": "",
       "sourceRoot": "src",
+      "schematics": {
+        "@schematics/angular:component": {
+          "inlineTemplate": false,
+          "inlineStyle": false
+        },
+        "@schematics/angular:guard": {
+          "typeSeparator": "-"
+        },
+        "@schematics/angular:interceptor": {
+          "typeSeparator": "-"
+        }
+      },
       "architect": {
         "build": {
           "builder": "@angular/build:application",
@@ -13,9 +25,7 @@
             "index": "index.html",
             "tsConfig": "tsconfig.json",
             "outputPath": "dist/demo",
-            "styles": [
-              "src/styles.css"
-            ],
+            "styles": ["src/styles.css"],
             "optimization": {
               "styles": {
                 "minify": true,

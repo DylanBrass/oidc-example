@@ -29,7 +29,7 @@ Replace the `Permission` object in each SPA's auth-layer `permissions.ts` with a
 
 ### Angular
 
-In [AuthService](../frontends/angular/src/app/core/auth/auth.service.ts), replace `hasPermission` with a role query, and update `checkAccess` to accept the role. Import the `AppRole` and `hasRole` from the extractor above. Keep the service's restoration and expiry behavior.
+In [AuthService](../frontends/angular/src/app/core/auth/auth.ts), replace `hasPermission` with a role query, and update `checkAccess` to accept the role. Import the `AppRole` and `hasRole` from the extractor above. Keep the service's restoration and expiry behavior.
 
 ```ts
 hasRole(role: AppRole) {
@@ -42,7 +42,7 @@ checkAccess(role?: AppRole): AccessDecision {
 }
 ```
 
-In [access.guard.ts](../frontends/angular/src/app/core/auth/access.guard.ts), change the parameter to `role?: AppRole` and call `auth.checkAccess(role)`. Keep the existing redirect cases. In [app.routes.ts](../frontends/angular/src/app/app.routes.ts), change the two guard calls and retain each component loader.
+In [access-guard.ts](../frontends/angular/src/app/core/auth/access-guard.ts), change the parameter to `role?: AppRole` and call `auth.checkAccess(role)`. Keep the existing redirect cases. In [app.routes.ts](../frontends/angular/src/app/app.routes.ts), change the two guard calls and retain each component loader.
 
 ```ts
 // Customer route
@@ -51,7 +51,7 @@ canActivate: [requireAccess("Customer")],
 canActivate: [requireAccess("Administrator")],
 ```
 
-In [shell.component.ts](../frontends/angular/src/app/layout/shell/shell.component.ts), use `this.auth.hasRole(requirement)`. Replace the two menu permission values in [navigation.ts](../frontends/angular/src/app/core/navigation.ts) with `"Customer"` and `"Administrator"`. Keep the external templates and the shell's expiry handling.
+In [shell.ts](../frontends/angular/src/app/layout/shell/shell.ts), use `this.auth.hasRole(requirement)`. Replace the two menu permission values in [navigation.ts](../frontends/angular/src/app/core/navigation.ts) with `"Customer"` and `"Administrator"`. Keep the external templates and the shell's expiry handling.
 
 ### Vue
 

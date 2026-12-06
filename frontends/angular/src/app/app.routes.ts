@@ -1,27 +1,23 @@
 import type { Routes } from "@angular/router";
-import { requireAccess } from "./core/auth/access.guard";
+import { requireAccess } from "./core/auth/access-guard";
 import { Permission } from "./core/auth/permissions";
 
 export const routes: Routes = [
   {
     path: "",
     loadComponent: () =>
-      import("./features/home/home.component").then(
-        (module) => module.HomePage,
-      ),
+      import("./features/home/home").then((module) => module.HomePage),
   },
   {
     path: "public",
     loadComponent: () =>
-      import("./features/public/public.component").then(
-        (module) => module.PublicPage,
-      ),
+      import("./features/public/public").then((module) => module.PublicPage),
   },
   {
     path: "protected",
     canActivate: [requireAccess()],
     loadComponent: () =>
-      import("./features/protected/protected.component").then(
+      import("./features/protected/protected").then(
         (module) => module.ProtectedPage,
       ),
   },
@@ -30,7 +26,7 @@ export const routes: Routes = [
     path: "customer",
     canActivate: [requireAccess(Permission.READ_CUSTOMER)],
     loadComponent: () =>
-      import("./features/customer/customer.component").then(
+      import("./features/customer/customer").then(
         (module) => module.CustomerPage,
       ),
   },
@@ -38,53 +34,43 @@ export const routes: Routes = [
     path: "admin",
     canActivate: [requireAccess(Permission.READ_ADMIN_MESSAGES)],
     loadComponent: () =>
-      import("./features/admin/admin.component").then(
-        (module) => module.AdminPage,
-      ),
+      import("./features/admin/admin").then((module) => module.AdminPage),
   },
   {
     path: "profile",
     canActivate: [requireAccess()],
     loadComponent: () =>
-      import("./features/profile/profile.component").then(
-        (module) => module.ProfilePage,
-      ),
+      import("./features/profile/profile").then((module) => module.ProfilePage),
   },
   {
     path: "playground",
     loadComponent: () =>
-      import("./features/playground/playground.component").then(
+      import("./features/playground/playground").then(
         (module) => module.PlaygroundPage,
       ),
   },
   {
     path: "callback",
     loadComponent: () =>
-      import("./features/callback/callback.component").then(
+      import("./features/callback/callback").then(
         (module) => module.CallbackPage,
       ),
   },
   {
     path: "signin",
     loadComponent: () =>
-      import("./features/signin/signin.component").then(
-        (module) => module.SignInPage,
-      ),
+      import("./features/signin/signin").then((module) => module.SignInPage),
   },
   {
     path: "forbidden",
     data: { title: "403 · Access denied" },
     loadComponent: () =>
-      import("./features/status/status.component").then(
-        (module) => module.StatusPage,
-      ),
+      import("./features/status/status").then((module) => module.StatusPage),
   },
   {
     path: "**",
     data: { title: "404 · Page not found" },
     loadComponent: () =>
-      import("./features/status/status.component").then(
-        (module) => module.StatusPage,
-      ),
+      import("./features/status/status").then((module) => module.StatusPage),
   },
 ];

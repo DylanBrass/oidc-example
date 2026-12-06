@@ -5,7 +5,7 @@ for app in angular vue react; do
   (cd "frontends/$app" && npm ci && npm run format:check && npm run lint && npm run typecheck && npm run build && npm test) || exit
 done
 node --test frontends/build-config.test.mjs
-(cd backends/spring-boot && ./gradlew build)
+(cd backends/spring-boot && ./gradlew build --warning-mode all)
 (
   cd backends/aspnet-core &&
     dotnet restore tests --locked-mode &&
@@ -19,7 +19,7 @@ python3 -m venv /tmp/oidc-reference-test
 /tmp/oidc-reference-test/bin/python tests/integration/rest_matrix.py
 ```
 
-The signed REST fixture uses real TLS discovery endpoints and JWT signatures against the compiled backends. It exercises split HTTPS JWKS origins without backend allowlisting, exact discovery issuer, valid HTTPS redirects, and issuer binding after a metadata redirect. An HTTP listener confirms that plaintext JWKS URLs and HTTPS-to-HTTP redirects for discovery or JWKS receive no request. Malformed discovery and unavailable keys leave anonymous health checks available and give protected callers 401. JWT header URLs are ignored. It tests ordinary JWTs without RFC 9068 fields, accepted RFC 9068-shaped tokens, missing and expired expiry, wrong issuer/audience/signature, unsigned and unapproved algorithms, ID-token substitution, rule shape and duplicates, malformed permission arrays, and independent permission grants. The Auth0-style positive audience rule deliberately accepts an otherwise valid synthetic token with both SPA and API audiences.
+The signed REST fixture uses real TLS discovery endpoints and JWT signatures against the compiled backends. It exercises split HTTPS JWKS origins without backend allowlisting, exact discovery issuer, valid HTTPS redirects, and issuer binding after a metadata redirect. An HTTP listener confirms that plaintext JWKS URLs and HTTPS-to-HTTP redirects for discovery or JWKS receive no request. Malformed discovery and unavailable keys leave anonymous health checks available and give protected callers 401. JWT header URLs are ignored. It tests ordinary JWTs without RFC 9068 fields, accepted RFC 9068-shaped tokens, malformed JOSE type headers, missing and expired expiry, wrong issuer/audience/signature, unsigned and unapproved algorithms, ID-token substitution, rule shape and duplicates, malformed permission arrays, and independent permission grants. The Auth0-style positive audience rule deliberately accepts an otherwise valid synthetic token with both SPA and API audiences.
 
 Public GET and HEAD requests are exercised with no bearer, a valid bearer, and an invalid bearer. The invalid bearer produces 401 in Spring Security and permits anonymous access in ASP.NET Core. See the [REST contract](rest-api.md).
 

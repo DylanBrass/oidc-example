@@ -255,6 +255,17 @@ def token(origin, provider, permissions=(), kind="access", signer=None, algorith
     return jwt.encode(claims, key, algorithm=algorithm, headers=header)
 
 
+def with_jwt_type(credential, value):
+    # PyJWT's encoder omits falsey typ values. Keep the exact header JSON for parser tests.
+    header, payload, _ = credential.split(".")
+    fields = json.loads(jwt.utils.base64url_decode(header))
+    fields["typ"] = value
+    signed = jwt.utils.base64url_encode(json.dumps(fields).encode()) + b"." + payload.encode()
+    algorithm = jwt.algorithms.get_default_algorithms()["RS256"]
+    key = algorithm.prepare_key(SIGNING_KEYS["RS256"])
+    return (signed + b"." + jwt.utils.base64url_encode(algorithm.sign(signed, key))).decode()
+
+
 class RestMatrix(unittest.TestCase):
     def assert_response(self, response, status, expected=None):
         code, body, headers = response
@@ -485,6 +496,14 @@ class RestMatrix(unittest.TestCase):
         self.assert_response(get(protected, token(origin, provider, typ="at+jwt", client_id=SPA, jti="example")), 200)
         self.assert_response(get(protected, token(origin, provider, typ="application/at+jwt")), 200)
         self.assert_response(get(protected, token(origin, provider, typ=None)), 200)
+        for value in ("", " ", " JWT", 7, True, ["JWT"], {"type": "JWT"}):
+            self.assert_response(get(protected, with_jwt_type(ordinary, value)), 401)
+        # Nimbus treats JSON null as absent and compares type names case-insensitively.
+        # ASP.NET Core preserves its exact case and absent-only policy.
+        for value in (None, "jwt", "AT+JWT", "APPLICATION/AT+JWT"):
+            self.assert_response(
+                get(protected, with_jwt_type(ordinary, value)), 200 if framework == "Spring Boot" else 401
+            )
         self.assert_response(
             get(protected, token(origin, provider, aud=[provider.audience, origin + "/userinfo"])),
             200,

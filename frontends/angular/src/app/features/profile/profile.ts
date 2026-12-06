@@ -1,11 +1,11 @@
 import { JsonPipe } from "@angular/common";
 import { Component, computed, inject } from "@angular/core";
-import { AuthService } from "../../core/auth/auth.service";
+import { AuthService } from "../../core/auth/auth";
 import { profile, tokenExplanation } from "../../core/auth/token";
 
 @Component({
   imports: [JsonPipe],
-  templateUrl: "./profile.component.html",
+  templateUrl: "./profile.html",
 })
 export class ProfilePage {
   private readonly session = inject(AuthService);

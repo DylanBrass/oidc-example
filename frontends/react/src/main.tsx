@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import { BrowserRouter } from "react-router";
 import { buildConfig } from "./config";
 import { AuthProvider } from "react-oidc-context";
 import { initializeSession } from "./auth/session";

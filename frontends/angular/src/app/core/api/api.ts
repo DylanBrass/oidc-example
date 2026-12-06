@@ -1,29 +1,14 @@
 import {
   HttpClient,
   HttpContext,
-  HttpContextToken,
   HttpErrorResponse,
-  type HttpInterceptorFn,
 } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { catchError, defer, map, of } from "rxjs";
-import { AuthService } from "../auth/auth.service";
+import { AuthService } from "../auth/auth";
 import { decodeBody, trustedApi, type ApiResult } from "./client";
 import type { Endpoint } from "./endpoints";
-
-const ATTACH_BEARER = new HttpContextToken<boolean>(() => false);
-
-export const bearerInterceptor: HttpInterceptorFn = (request, next) => {
-  if (!request.context.get(ATTACH_BEARER) || !trustedApi(request.url)) {
-    return next(request);
-  }
-  const token = inject(AuthService).getAccessToken();
-  return next(
-    token
-      ? request.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
-      : request,
-  );
-};
+import { ATTACH_BEARER } from "./bearer-interceptor";
 
 @Injectable({ providedIn: "root" })
 export class ApiService {

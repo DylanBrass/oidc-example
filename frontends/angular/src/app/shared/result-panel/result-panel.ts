@@ -5,7 +5,7 @@ import { describe, type ApiResult } from "../../core/api/client";
 @Component({
   selector: "app-result",
   imports: [JsonPipe],
-  templateUrl: "./result-panel.component.html",
+  templateUrl: "./result-panel.html",
 })
 export class ResultPanel {
   readonly pending = input(false);

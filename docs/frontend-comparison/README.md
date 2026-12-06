@@ -17,6 +17,8 @@
 
 All three clients use OIDC discovery, Authorization Code with PKCE, UserInfo and RP-initiated logout. Each owns its build and code. The shared build settings are mapped to an Angular environment file or Vite environment variables. The browser suite exercises both the Auth0-style and Authentik-style token contracts using local HTTPS fixtures. [REST contract](../rest-api.md) · [Testing](../testing.md)
 
+Angular pairs source and external templates by basename, such as `home.ts` and `home.html`. Its [API bearer interceptor](../../frontends/angular/src/app/core/api/bearer-interceptor.ts) and [OIDC protocol interceptor](../../frontends/angular/src/app/core/auth/oidc-protocol-interceptor.ts) have separate responsibilities. React uses declarative routing with `BrowserRouter` and `Routes` from `react-router`. [Angular style guide](https://angular.dev/style-guide) · [React Router declarative routing](https://reactrouter.com/7.18.7/start/declarative/routing)
+
 ## Authentication libraries
 
 | Frontend | Lifecycle and ID-token validation                                                                                                                                                                                                                                                                                                                                                   |

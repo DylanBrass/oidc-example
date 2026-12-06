@@ -1,9 +1,7 @@
 package example.oidc.configuration;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.RemoteKeySourceException;
-import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import java.net.URI;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,8 +10,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.JoseHeaderNames;
 import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -21,6 +21,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoderInitializationException
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
 import org.springframework.web.client.RestClient;
@@ -85,20 +86,18 @@ class JwtConfiguration {
                 algorithms ->
                     jwt.getJwsAlgorithms()
                         .forEach(name -> algorithms.add(SignatureAlgorithm.valueOf(name))))
-            .jwtProcessorCustomizer(
-                processor ->
-                    processor.setJWSTypeVerifier(
-                        new DefaultJOSEObjectTypeVerifier<>(
-                            null,
-                            JOSEObjectType.JWT,
-                            new JOSEObjectType("at+jwt"),
-                            new JOSEObjectType("application/at+jwt"))))
             .build();
 
+    JwtTypeValidator type = new JwtTypeValidator("JWT", "at+jwt", "application/at+jwt");
     JwtTimestampValidator lifetime = new JwtTimestampValidator(Duration.ofSeconds(30));
     lifetime.setAllowEmptyExpiryClaim(false);
     decoder.setJwtValidator(
         new DelegatingOAuth2TokenValidator<>(
+            // Nimbus omits unset types; an explicitly empty or blank string still fails validation.
+            token ->
+                token.getHeaders().containsKey(JoseHeaderNames.TYP)
+                    ? type.validate(token)
+                    : OAuth2TokenValidatorResult.success(),
             new JwtIssuerValidator(issuer),
             new JwtAudienceValidator(jwt.getAudiences().getFirst()),
             lifetime,

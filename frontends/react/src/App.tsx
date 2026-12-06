@@ -1,11 +1,5 @@
 import { Component, useEffect, useState, type ReactNode } from "react";
-import {
-  NavLink,
-  Route,
-  Routes,
-  useLocation,
-  useNavigate,
-} from "react-router-dom";
+import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { Permission } from "./auth/permissions";
 import { navigation } from "./navigation";
 import { can } from "./auth/token";

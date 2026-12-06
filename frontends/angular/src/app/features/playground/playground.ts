@@ -1,11 +1,11 @@
 import { Component, inject, signal } from "@angular/core";
 import { endpoints } from "../../core/api/endpoints";
-import { AuthService } from "../../core/auth/auth.service";
-import { RequestCard } from "../../shared/request-card/request-card.component";
+import { AuthService } from "../../core/auth/auth";
+import { RequestCard } from "../../shared/request-card/request-card";
 
 @Component({
   imports: [RequestCard],
-  templateUrl: "./playground.component.html",
+  templateUrl: "./playground.html",
 })
 export class PlaygroundPage {
   protected readonly session = inject(AuthService);
