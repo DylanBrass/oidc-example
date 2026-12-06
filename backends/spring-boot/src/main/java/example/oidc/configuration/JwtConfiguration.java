@@ -1,9 +1,19 @@
 package example.oidc.configuration;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.RemoteKeySourceException;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
 import java.net.URI;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
 import org.springframework.context.annotation.Bean;
@@ -29,6 +39,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
 class JwtConfiguration {
+  private static final Duration CLOCK_SKEW = Duration.ofSeconds(30);
+
   @Bean
   JwtDecoder jwtDecoder(
       OAuth2ResourceServerProperties properties,
@@ -80,16 +92,36 @@ class JwtConfiguration {
     if (metadata == null || !issuer.equals(metadata.issuer()) || !https(metadata.jwksUri()))
       throw new IllegalArgumentException("Invalid OIDC discovery issuer or JWKS endpoint");
 
+    Set<JWSAlgorithm> algorithms =
+        jwt.getJwsAlgorithms().stream()
+            .map(SignatureAlgorithm::valueOf)
+            .map(algorithm -> JWSAlgorithm.parse(algorithm.getName()))
+            .collect(Collectors.toUnmodifiableSet());
     NimbusJwtDecoder decoder =
         NimbusJwtDecoder.withJwkSetUri(metadata.jwksUri().toString())
-            .jwsAlgorithms(
-                algorithms ->
-                    jwt.getJwsAlgorithms()
-                        .forEach(name -> algorithms.add(SignatureAlgorithm.valueOf(name))))
+            .jwtProcessorCustomizer(
+                processor -> {
+                  // Keep the trusted, cached key source created by Spring's JWKS URI builder.
+                  JWSVerificationKeySelector<SecurityContext> selector =
+                      (JWSVerificationKeySelector<SecurityContext>) processor.getJWSKeySelector();
+                  JWKSource<SecurityContext> source = selector.getJWKSource();
+                  JWKSource<SecurityContext> currentKeys =
+                      (match, context) -> {
+                        List<JWK> candidates = source.get(match, context);
+                        Instant now = Instant.now();
+                        return candidates.stream()
+                            .filter(key -> certificateIsCurrent(key, now))
+                            .toList();
+                      };
+                  processor.setJWSKeySelector(
+                      new JWSVerificationKeySelector<>(
+                          algorithms.isEmpty() ? Set.of(JWSAlgorithm.RS256) : algorithms,
+                          currentKeys));
+                })
             .build();
 
     JwtTypeValidator type = new JwtTypeValidator("JWT", "at+jwt", "application/at+jwt");
-    JwtTimestampValidator lifetime = new JwtTimestampValidator(Duration.ofSeconds(30));
+    JwtTimestampValidator lifetime = new JwtTimestampValidator(CLOCK_SKEW);
     lifetime.setAllowEmptyExpiryClaim(false);
     decoder.setJwtValidator(
         new DelegatingOAuth2TokenValidator<>(
@@ -105,6 +137,15 @@ class JwtConfiguration {
                 "sub", value -> value instanceof String subject && !subject.isBlank()),
             purpose));
     return decoder;
+  }
+
+  private static boolean certificateIsCurrent(JWK key, Instant now) {
+    List<X509Certificate> chain = key.getParsedX509CertChain();
+    if (chain == null || chain.isEmpty()) return true;
+
+    X509Certificate certificate = chain.getFirst();
+    return !certificate.getNotBefore().toInstant().isAfter(now.plus(CLOCK_SKEW))
+        && !certificate.getNotAfter().toInstant().isBefore(now.minus(CLOCK_SKEW));
   }
 
   private static boolean https(URI uri) {

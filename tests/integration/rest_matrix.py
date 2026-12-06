@@ -6,6 +6,7 @@ resource-server configuration and verifies discovery, JWKS and signed tokens ove
 from __future__ import annotations
 
 import contextlib
+from base64 import b64encode
 import http.client
 import json
 import os
@@ -17,10 +18,13 @@ import threading
 import time
 import unittest
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import jwt
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,7 +79,7 @@ class IdentityFixture(BaseHTTPRequestHandler):
                 self.send_header("Location", self.server.redirect_jwks)
                 self.end_headers()
                 return
-            return self.send_json(200, JWKS)
+            return self.send_json(200, getattr(self.server, "jwks", JWKS))
         if self.path == "/good-jwks":
             self.server.redirect_received = True
             return self.send_json(200, JWKS)
@@ -227,7 +231,7 @@ def backend(framework, provider, server, cert, trust, *, invalid=None, **setting
                     app.kill()
 
 
-def token(origin, provider, permissions=(), kind="access", signer=None, algorithm="RS256", key_url=None, duplicate=None, **overrides):
+def token(origin, provider, permissions=(), kind="access", signer=None, algorithm="RS256", key_url=None, duplicate=None, kid=None, **overrides):
     now = int(time.time())
     claims = {
         "iss": origin + provider.issuer_path, "aud": provider.audience, "sub": "demo-subject",
@@ -236,7 +240,7 @@ def token(origin, provider, permissions=(), kind="access", signer=None, algorith
     if permissions is not None:
         claims["permissions"] = list(permissions) if isinstance(permissions, tuple) else permissions
     typ = overrides.pop("typ", "JWT")
-    header = {"kid": f"fixture-{algorithm}", "typ": typ}
+    header = {"kid": kid or f"fixture-{algorithm}", "typ": typ}
     if key_url:
         header.update(jku=key_url, x5u=key_url)
     if kind == "id":
@@ -294,6 +298,56 @@ class RestMatrix(unittest.TestCase):
                             self.assertTrue(fixture.jwks_requested)
                             self.exercise(port, origin, framework, provider)
                             print(f"PASS {framework} / {provider.name}", flush=True)
+
+    def test_signing_certificate_lifetime_and_renewal(self):
+        def signing_jwk(kid, key=KEY, validity=None):
+            jwk = dict(jwt.get_algorithm_by_name("RS256").to_jwk(key.public_key(), as_dict=True),
+                       kid=kid, use="sig", alg="RS256")
+            if validity is not None:
+                now = datetime.now(timezone.utc)
+                subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, kid)])
+                certificate = (x509.CertificateBuilder()
+                               .subject_name(subject).issuer_name(subject).public_key(key.public_key())
+                               .serial_number(x509.random_serial_number())
+                               .not_valid_before(now + timedelta(seconds=validity[0]))
+                               .not_valid_after(now + timedelta(seconds=validity[1]))
+                               .sign(key, hashes.SHA256()))
+                jwk["x5c"] = [b64encode(certificate.public_bytes(serialization.Encoding.DER)).decode()]
+            return jwk
+
+        with identity() as (fixture, certificate, trust):
+            for framework in ("Spring Boot", "ASP.NET Core"):
+                with self.subTest(framework=framework), backend(
+                    framework, AUTH0, fixture, certificate, trust
+                ) as (port, origin):
+                    cases = (
+                        ("valid", (-300, 300), 200),
+                        ("expired-within-skew", (-300, -5), 200),
+                        ("future-within-skew", (20, 300), 200),
+                        ("expired", (-300, -60), 401),
+                        ("future", (60, 300), 401),
+                        ("plain", None, 200),
+                    )
+                    fixture.jwks = {"keys": [signing_jwk(kid, validity=dates) for kid, dates, _ in cases]}
+                    path = "messages/protected"
+                    for kid, _, status in cases:
+                        with self.subTest(kid=kid):
+                            self.assert_response(call(port, path, token(origin, AUTH0, kid=kid)), status)
+                    self.assert_response(call(port, path, token(origin, AUTH0, signer=OTHER_KEY, kid="valid")), 401)
+
+                    # Publish a new certificate with the same key and kid, then trigger the normal refresh
+                    # with a different signing key. IdentityModel may complete that refresh asynchronously.
+                    fixture.jwks = {"keys": [signing_jwk("expired", validity=(-300, 300)),
+                                             signing_jwk("rotation-trigger", OTHER_KEY)]}
+                    rotated = token(origin, AUTH0, signer=OTHER_KEY, kid="rotation-trigger")
+                    for _ in range(20):
+                        response = call(port, path, rotated)
+                        if response[0] == 200:
+                            break
+                        self.assert_response(response, 401)
+                        time.sleep(0.25)
+                    self.assert_response(response, 200)
+                    self.assert_response(call(port, path, token(origin, AUTH0, kid="expired")), 200)
 
     def test_shared_audience_purpose_claims(self):
         with identity() as (fixture, certificate, trust):
