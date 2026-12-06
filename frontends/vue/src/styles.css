@@ -8,38 +8,27 @@
   color: var(--ink);
   background: var(--canvas);
   --mono: ui-monospace, "Liberation Mono", monospace;
-  --canvas: #f3f8f5;
-  --surface: #fff;
-  --inset: #ebf5ef;
-  --ink: #19352e;
-  --muted: #49645b;
-  --line: #d4e4db;
-  --edge: #708980;
-  --accent: #00664d;
-  --accent-hover: #d5eee1;
-  --focus: #08775c;
-  --danger: #9a2e44;
-  --success: #126346;
-  --shadow: 0 4px 14px #254a3810;
+  --canvas: light-dark(#f3f8f5, #151f1d);
+  --surface: light-dark(#fff, #1c2b27);
+  --inset: light-dark(#ebf5ef, #233831);
+  --ink: light-dark(#19352e, #edf9f3);
+  --muted: light-dark(#49645b, #b3cfc2);
+  --line: light-dark(#d4e4db, #3d534b);
+  --edge: light-dark(#708980, #83a79a);
+  --accent: light-dark(#00664d, #8ae2bd);
+  --accent-hover: light-dark(#d5eee1, #27483c);
+  --focus: light-dark(#08775c, #91edc7);
+  --danger: light-dark(#9a2e44, #ffadc1);
+  --success: light-dark(#126346, #93ecc0);
+  --shadow: 0 4px 14px light-dark(#254a3810, #070f0c4d);
   --small-radius: 0.5rem;
   --gap: 1.25rem;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: #151f1d;
-    --surface: #1c2b27;
-    --inset: #233831;
-    --ink: #edf9f3;
-    --muted: #b3cfc2;
-    --line: #3d534b;
-    --edge: #83a79a;
-    --accent: #8ae2bd;
-    --accent-hover: #27483c;
-    --focus: #91edc7;
-    --danger: #ffadc1;
-    --success: #93ecc0;
-    --shadow: 0 4px 14px #070f0c4d;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 header,
 main {
@@ -281,6 +270,16 @@ header p {
 main {
   padding-block: clamp(1.85rem, 5vw, 3.5rem) 4rem;
 }
+header .theme-toggle {
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--accent);
+}
+header .theme-toggle:hover,
+header .theme-toggle[aria-pressed="true"] {
+  background: var(--inset);
+}
+
 h1 {
   margin: 0 0 0.7rem;
   font-size: clamp(2rem, 5vw, 3.15rem);

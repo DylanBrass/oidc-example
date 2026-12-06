@@ -6,41 +6,30 @@
   color: var(--ink);
   background: var(--canvas);
   --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  --canvas: #f5f7fa;
-  --surface: #fff;
-  --inset: #ebf0f6;
-  --ink: #131e2e;
-  --muted: #4c5d70;
-  --line: #d7dfe9;
-  --edge: #697f96;
-  --accent: #00577b;
-  --accent-hover: #dcecf5;
-  --focus: #0068a3;
-  --danger: #9f263c;
-  --success: #126549;
-  --rail: #101b2b;
+  --canvas: light-dark(#f5f7fa, #121a25);
+  --surface: light-dark(#fff, #1b2636);
+  --inset: light-dark(#ebf0f6, #141e2b);
+  --ink: light-dark(#131e2e, #edf6ff);
+  --muted: light-dark(#4c5d70, #b3c6db);
+  --line: light-dark(#d7dfe9, #3b4c61);
+  --edge: light-dark(#697f96, #8299b1);
+  --accent: light-dark(#00577b, #9ce6ff);
+  --accent-hover: light-dark(#dcecf5, #27435c);
+  --focus: light-dark(#0068a3, #8bdfff);
+  --danger: light-dark(#9f263c, #ffa7bb);
+  --success: light-dark(#126549, #a0e6bd);
+  --rail: light-dark(#101b2b, #0d1520);
   --rail-ink: #e6f1fb;
   --rail-muted: #b8cce0;
   --rail-focus: #82e6ff;
   --small-radius: 0.375rem;
   --gap: 1rem;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: #121a25;
-    --surface: #1b2636;
-    --inset: #141e2b;
-    --ink: #edf6ff;
-    --muted: #b3c6db;
-    --line: #3b4c61;
-    --edge: #8299b1;
-    --accent: #9ce6ff;
-    --accent-hover: #27435c;
-    --focus: #8bdfff;
-    --danger: #ffa7bb;
-    --success: #a0e6bd;
-    --rail: #0d1520;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 * {
   box-sizing: border-box;
@@ -305,6 +294,14 @@ main {
   padding: clamp(1.5rem, 5vw, 4.25rem);
   margin-inline: auto;
 }
+header .theme-toggle {
+  border-color: #718ca6;
+  color: var(--rail-focus);
+}
+header .theme-toggle[aria-pressed="true"] {
+  background: #203952;
+}
+
 h1 {
   margin: 0 0 0.85rem;
   font-size: clamp(2rem, 4.4vw, 3.55rem);

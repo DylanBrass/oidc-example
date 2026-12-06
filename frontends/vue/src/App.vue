@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onErrorCaptured, ref, watch } from "vue";
+import { computed, onErrorCaptured, onUnmounted, ref, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import { accessRedirect } from "./router";
 import { navigation } from "./navigation";
 import { returnPath } from "./auth/oidc";
 import { useSession } from "./auth/session";
 import { useSessionAction } from "./auth/useSessionAction";
+import { observeTheme, setTheme } from "./theme";
 
 defineProps<{ restoreFailed: boolean }>();
 const session = useSession();
@@ -21,6 +22,14 @@ const route = useRoute();
 const router = useRouter();
 const { pending, failed, run } = useSessionAction();
 const appError = ref(false);
+const darkMode = ref(false);
+
+onUnmounted(observeTheme((dark) => (darkMode.value = dark)));
+
+function toggleTheme() {
+  darkMode.value = !darkMode.value;
+  setTheme(darkMode.value);
+}
 
 function login() {
   const destination =
@@ -64,6 +73,14 @@ watch(user, () => {
         >
       </nav>
       <div class="actions">
+        <button
+          type="button"
+          class="theme-toggle"
+          :aria-pressed="darkMode"
+          @click="toggleTheme"
+        >
+          Dark mode
+        </button>
         <span role="status">{{ user ? "Signed in" : "Signed out" }}</span>
         <button v-if="user" :disabled="pending" @click="run(session.logout)">
           Log out

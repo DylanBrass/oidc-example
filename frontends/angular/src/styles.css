@@ -7,40 +7,30 @@
   color: var(--ink);
   background: var(--canvas);
   --mono: ui-monospace, Consolas, monospace;
-  --canvas: #f9f5fc;
-  --surface: #fff;
-  --inset: #f5edf8;
-  --ink: #24152e;
-  --muted: #62546e;
-  --line: #e4d8ec;
-  --edge: #897394;
-  --accent: #83165f;
-  --fill: #8b1968;
-  --hover: #68104d;
-  --focus: #6c29bc;
-  --danger: #a02043;
-  --success: #17613b;
-  --elevation: 0 2px 4px #3e175312, 0 12px 32px #3e17530d;
+  --canvas: light-dark(#f9f5fc, #19131f);
+  --surface: light-dark(#fff, #261d2e);
+  --inset: light-dark(#f5edf8, #31243b);
+  --ink: light-dark(#24152e, #fcf1ff);
+  --muted: light-dark(#62546e, #d1bfd9);
+  --line: light-dark(#e4d8ec, #4c3b58);
+  --edge: light-dark(#897394, #a892b4);
+  --accent: light-dark(#83165f, #ffb1e5);
+  --fill: light-dark(#8b1968, #a42a79);
+  --hover: light-dark(#68104d, #892562);
+  --focus: light-dark(#6c29bc, #e0b8ff);
+  --danger: light-dark(#a02043, #ffa9bc);
+  --success: light-dark(#17613b, #9ae2b2);
+  --elevation:
+    0 2px 4px light-dark(#3e175312, #0d09157a),
+    0 12px 32px light-dark(#3e17530d, #0d09153b);
   --small-radius: 0.65rem;
   --gap: 1.5rem;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: #19131f;
-    --surface: #261d2e;
-    --inset: #31243b;
-    --ink: #fcf1ff;
-    --muted: #d1bfd9;
-    --line: #4c3b58;
-    --edge: #a892b4;
-    --accent: #ffb1e5;
-    --fill: #a42a79;
-    --hover: #892562;
-    --focus: #e0b8ff;
-    --danger: #ffa9bc;
-    --success: #9ae2b2;
-    --elevation: 0 2px 5px #0d09157a, 0 12px 32px #0d09153b;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 * {
   box-sizing: border-box;
@@ -298,6 +288,16 @@ header p {
 main {
   padding-block: clamp(1.75rem, 5vw, 4rem) 4rem;
 }
+header .theme-toggle {
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--accent);
+}
+header .theme-toggle:hover,
+header .theme-toggle[aria-pressed="true"] {
+  background: var(--inset);
+}
+
 h1 {
   margin: 0 0 1rem;
   font-size: clamp(2rem, 5vw, 3.75rem);

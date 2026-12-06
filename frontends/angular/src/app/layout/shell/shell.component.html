@@ -17,6 +17,14 @@
       }
     </nav>
     <div class="actions">
+      <button
+        type="button"
+        class="theme-toggle"
+        [attr.aria-pressed]="darkMode()"
+        (click)="toggleTheme()"
+      >
+        Dark mode
+      </button>
       <span role="status">{{
         auth.isAuthenticated() ? "Signed in" : "Signed out"
       }}</span>

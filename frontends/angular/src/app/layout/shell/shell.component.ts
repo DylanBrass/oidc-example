@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -19,6 +20,7 @@ import { navigation } from "../../core/navigation";
 import { returnPath } from "../../core/auth/oidc";
 import { AuthService } from "../../core/auth/auth.service";
 import { ApplicationErrors } from "../../shared/errors";
+import { observeTheme, setTheme } from "./theme";
 
 @Component({
   selector: "app-root",
@@ -37,10 +39,13 @@ export class App {
   protected readonly errors = inject(ApplicationErrors);
   protected readonly pending = signal(false);
   protected readonly failed = signal(false);
+  protected readonly darkMode = signal(false);
   private readonly router = inject(Router);
   private loggingOut = false;
 
   constructor() {
+    const stopObservingTheme = observeTheme((dark) => this.darkMode.set(dark));
+    inject(DestroyRef).onDestroy(stopObservingTheme);
     this.router.events
       .pipe(
         filter((event) => event instanceof NavigationEnd),
@@ -61,6 +66,12 @@ export class App {
         });
       });
     });
+  }
+
+  protected toggleTheme() {
+    const dark = !this.darkMode();
+    setTheme(dark);
+    this.darkMode.set(dark);
   }
 
   protected login() {

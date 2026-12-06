@@ -6,6 +6,61 @@ const browser = await chromium.launch({
   args: [`--ignore-certificate-errors-spki-list=${pin}`],
 });
 
+async function verifyTheme(browser) {
+  const page = await browser.newPage({
+    colorScheme: "light",
+    viewport: { width: 320, height: 800 },
+  });
+  try {
+    await page.goto(origin);
+    const toggle = page.getByRole("button", { name: "Dark mode", exact: true });
+    const root = page.locator("html");
+    const background = () =>
+      root.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await page
+      .getByRole("button", { name: "Dark mode", pressed: false })
+      .waitFor();
+    const light = await background();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page
+      .getByRole("button", { name: "Dark mode", pressed: true })
+      .waitFor();
+    const dark = await background();
+    assert.notEqual(dark, light);
+
+    await toggle.press("Space");
+    await page
+      .getByRole("button", { name: "Dark mode", pressed: false })
+      .waitFor();
+    assert.equal(await root.getAttribute("data-theme"), "light");
+    assert.equal(await background(), light);
+    assert.ok(
+      await root.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    );
+
+    await page.reload();
+    await page.locator('html[data-theme="light"]').waitFor();
+    await page
+      .getByRole("button", { name: "Dark mode", pressed: false })
+      .waitFor();
+    assert.equal(await background(), light);
+    await toggle.click();
+    await page.emulateMedia({ colorScheme: "light" });
+    assert.equal(await background(), dark);
+
+    await page.reload();
+    await page
+      .getByRole("button", { name: "Dark mode", pressed: true })
+      .waitFor();
+    assert.equal(await root.getAttribute("data-theme"), "dark");
+    assert.equal(await background(), dark);
+  } finally {
+    await page.context().close();
+  }
+}
+
 async function customerResults(page) {
   const main = page.getByRole("main");
   await main.getByText("HTTP 200", { exact: true }).nth(1).waitFor();
@@ -315,6 +370,7 @@ try {
     assert.equal(new URL(page.url()).origin, origin);
     await page.close();
   } else {
+    await verifyTheme(browser);
     await smoke(browser);
     await verifyActiveExpiry(browser);
     await verifyPublicExpiry(browser);

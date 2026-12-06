@@ -39,4 +39,4 @@ The three clients demonstrate the same sign-in, permission and API scenarios. Ea
 | [Vue](../../frontends/vue/src/styles.css)         | Emerald and slate surfaces, a compact navigation panel and a tiled overview.     |
 | [React](../../frontends/react/src/styles.css)     | A charcoal navigation rail, cyan accents and compact, monospace request details. |
 
-The system color preference selects the light or dark palette. The layouts adapt to smaller viewports and honor reduced-motion preferences. Active navigation uses a visible marker, while API results retain their HTTP status, bearer indicator and response text. JSON and long claims wrap inside their panels.
+The system color preference selects the initial palette. The Dark mode button in the header switches palettes and saves the choice in the browser. The layouts adapt to smaller viewports and honor reduced-motion preferences. Active navigation uses a visible marker, while API results retain their HTTP status, bearer indicator and response text. JSON and long claims wrap inside their panels.

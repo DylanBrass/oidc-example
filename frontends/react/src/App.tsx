@@ -20,12 +20,15 @@ import { CustomerPage } from "./features/CustomerPage";
 import { AdminPage } from "./features/AdminPage";
 import { Playground } from "./features/Playground";
 import { Profile } from "./features/Profile";
+import { observeTheme, setTheme } from "./theme";
 
 function Header() {
   const { user, loading, error: sessionError } = useSession();
   const location = useLocation();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [darkMode, setDarkMode] = useState(false);
+  useEffect(() => observeTheme(setDarkMode), []);
   const path = location.pathname + location.search + location.hash;
   async function run(action: () => Promise<void>) {
     setPending(true);
@@ -61,6 +64,17 @@ function Header() {
             ))}
         </nav>
         <div className="actions">
+          <button
+            type="button"
+            className="theme-toggle"
+            aria-pressed={darkMode}
+            onClick={() => {
+              setTheme(!darkMode);
+              setDarkMode(!darkMode);
+            }}
+          >
+            Dark mode
+          </button>
           <span role="status">
             {loading ? "Restoring session…" : user ? "Signed in" : "Signed out"}
           </span>
