@@ -43,6 +43,10 @@ function Header() {
   return (
     <header>
       <div>
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true" />
+          <span>React</span>
+        </div>
         <nav aria-label="Main navigation">
           {navigation
             .filter(([, , requirement]) =>

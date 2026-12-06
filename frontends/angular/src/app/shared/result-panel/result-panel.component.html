@@ -1,9 +1,9 @@
 @if (pending()) {
-  <p role="status">Sending request…</p>
+  <p class="pending" role="status">Sending request…</p>
 } @else if (result(); as response) {
-  <div aria-live="polite">
+  <div class="result" aria-live="polite">
     <p>
-      <strong>{{
+      <strong [attr.data-status]="response.status">{{
         response.status === null
           ? "No HTTP response"
           : "HTTP " + response.status

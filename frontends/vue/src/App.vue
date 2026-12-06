@@ -51,6 +51,10 @@ watch(user, () => {
   <a href="#main" class="skip">Skip to content</a>
   <header>
     <div>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Vue</span>
+      </div>
       <nav aria-label="Main navigation">
         <RouterLink
           v-for="[path, label] in visibleLinks"

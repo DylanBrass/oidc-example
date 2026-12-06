@@ -4,10 +4,10 @@ defineProps<{ result: ApiResult | null; pending: boolean }>();
 </script>
 
 <template>
-  <p v-if="pending" role="status">Sending request…</p>
-  <div v-else-if="result" aria-live="polite">
+  <p v-if="pending" class="pending" role="status">Sending request…</p>
+  <div v-else-if="result" class="result" aria-live="polite">
     <p>
-      <strong>{{
+      <strong :data-status="result.status">{{
         result.status === null ? "No HTTP response" : `HTTP ${result.status}`
       }}</strong>
       · {{ result.duration }} ms · Bearer

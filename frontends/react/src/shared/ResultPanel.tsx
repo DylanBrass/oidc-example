@@ -7,12 +7,17 @@ export function ResultPanel({
   result: ApiResult | null;
   loading: boolean;
 }) {
-  if (loading) return <p role="status">Sending request…</p>;
+  if (loading)
+    return (
+      <p className="pending" role="status">
+        Sending request…
+      </p>
+    );
   if (!result) return null;
   return (
-    <div aria-live="polite">
+    <div className="result" aria-live="polite">
       <p>
-        <strong>
+        <strong data-status={result.status}>
           {result.status === null
             ? "No HTTP response"
             : `HTTP ${result.status}`}

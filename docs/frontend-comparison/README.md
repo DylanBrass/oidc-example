@@ -28,3 +28,15 @@ All three clients use OIDC discovery, Authorization Code with PKCE, UserInfo and
 The OpenID Foundation's certification records include specific releases and profiles. Consult those records alongside the dependency lockfiles when assessing the libraries. [Certified implementations](https://openid.net/certification/certified-openid-connect-implementations/)
 
 Each REST resource server verifies access tokens through its own security framework. All frontends make bearer attachment explicit so public requests and the playground's bearer-omission option exercise the same API. Application route guards preserve the requested route and explain its permission requirements.
+
+## Visual design
+
+The three clients demonstrate the same sign-in, permission and API scenarios. Each client owns its presentation in its global stylesheet.
+
+| Client                                            | Design                                                                           |
+| ------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [Angular](../../frontends/angular/src/styles.css) | Material-inspired tabs, elevated panels and magenta, red and violet accents.     |
+| [Vue](../../frontends/vue/src/styles.css)         | Emerald and slate surfaces, a compact navigation panel and a tiled overview.     |
+| [React](../../frontends/react/src/styles.css)     | A charcoal navigation rail, cyan accents and compact, monospace request details. |
+
+The system color preference selects the light or dark palette. The layouts adapt to smaller viewports and honor reduced-motion preferences. Active navigation uses a visible marker, while API results retain their HTTP status, bearer indicator and response text. JSON and long claims wrap inside their panels.

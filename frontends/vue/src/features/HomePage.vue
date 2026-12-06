@@ -10,23 +10,37 @@ const info = computed(() => response.value && backendInfo(response.value));
 </script>
 
 <template>
-  <h1>OIDC Reference</h1>
-  <p>
-    Explore OAuth 2.0, OpenID Connect, PKCE, and single sign-on. Use the API
-    Playground to see which requests the resource server allows.
-  </p>
-  <dl>
-    <dt>Frontend</dt>
-    <dd>Vue</dd>
-    <dt>Backend</dt>
-    <dd>
-      {{ info?.framework ?? (response ? "Backend unavailable" : "Loading…") }}
-    </dd>
-    <dt>Identity provider</dt>
-    <dd>{{ config.issuer }}</dd>
-    <dt>Authentication</dt>
-    <dd>{{ user ? "Signed in" : "Signed out" }}</dd>
-  </dl>
+  <div class="home">
+    <div class="home-intro">
+      <h1>OIDC Reference</h1>
+      <p>
+        Explore OAuth 2.0, OpenID Connect, PKCE, and single sign-on. Use the API
+        Playground to see which requests the resource server allows.
+      </p>
+    </div>
+    <dl>
+      <div>
+        <dt>Frontend</dt>
+        <dd>Vue</dd>
+      </div>
+      <div>
+        <dt>Backend</dt>
+        <dd>
+          {{
+            info?.framework ?? (response ? "Backend unavailable" : "Loading…")
+          }}
+        </dd>
+      </div>
+      <div>
+        <dt>Identity provider</dt>
+        <dd class="issuer">{{ config.issuer }}</dd>
+      </div>
+      <div>
+        <dt>Authentication</dt>
+        <dd>{{ user ? "Signed in" : "Signed out" }}</dd>
+      </div>
+    </dl>
+  </div>
   <p v-if="info && info.provider !== config.issuer" role="alert">
     Frontend and backend provider configurations differ.
   </p>

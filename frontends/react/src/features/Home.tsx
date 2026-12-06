@@ -9,25 +9,42 @@ export function Home({ issuer }: { issuer: string }) {
   const info = response && backendInfo(response);
   return (
     <>
-      <h1>OIDC Reference</h1>
-      <p>
-        Explore OAuth 2.0, OpenID Connect, PKCE, and single sign-on. Use the API
-        Playground to see which requests the resource server allows.
-      </p>
-      <dl>
-        <dt>Frontend</dt>
-        <dd>React</dd>
-        <dt>Backend</dt>
-        <dd>
-          {info?.framework ?? (response ? "Backend unavailable" : "Loading…")}
-        </dd>
-        <dt>Identity provider</dt>
-        <dd>{issuer}</dd>
-        <dt>Authentication</dt>
-        <dd>
-          {loading ? "Restoring session…" : user ? "Signed in" : "Signed out"}
-        </dd>
-      </dl>
+      <div className="home">
+        <div className="home-intro">
+          <h1>OIDC Reference</h1>
+          <p>
+            Explore OAuth 2.0, OpenID Connect, PKCE, and single sign-on. Use the
+            API Playground to see which requests the resource server allows.
+          </p>
+        </div>
+        <dl>
+          <div>
+            <dt>Frontend</dt>
+            <dd>React</dd>
+          </div>
+          <div>
+            <dt>Backend</dt>
+            <dd>
+              {info?.framework ??
+                (response ? "Backend unavailable" : "Loading…")}
+            </dd>
+          </div>
+          <div>
+            <dt>Identity provider</dt>
+            <dd>{issuer}</dd>
+          </div>
+          <div>
+            <dt>Authentication</dt>
+            <dd>
+              {loading
+                ? "Restoring session…"
+                : user
+                  ? "Signed in"
+                  : "Signed out"}
+            </dd>
+          </div>
+        </dl>
+      </div>
       {info && info.provider !== issuer && (
         <p role="alert">Frontend and backend provider configurations differ.</p>
       )}
